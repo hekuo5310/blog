@@ -29,6 +29,9 @@
   const SYNC_INTERVAL = 30 * 60 * 1000;
   const LAST_SYNC_KEY = "zerexa-antigravity-last-sync";
   const PENDING_KEY = "zerexa-antigravity-pending";
+  // 最近一次成功上传的观测时间单独保留：pending 上传后会被删除，
+  // 没有它，其他标签页里后读完的旧响应仍能把旧额度重新上传覆盖新数据。
+  const UPLOADED_KEY = "zerexa-antigravity-uploaded-captured-at";
   const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
 
   const BUCKET_LABELS = {
@@ -129,6 +132,13 @@
       resolve();
       return;
     }
+    // 上传锁内再比一次：不晚于已上传观测的待传记录直接丢弃。
+    const uploadedAt = Number(localStorage.getItem(UPLOADED_KEY) || 0);
+    if (Number.isFinite(uploadedAt) && pending.capturedAt <= uploadedAt) {
+      if (localStorage.getItem(PENDING_KEY) === pendingText) localStorage.removeItem(PENDING_KEY);
+      resolve();
+      return;
+    }
     const lastSync = Number(localStorage.getItem(LAST_SYNC_KEY) || 0);
     if (!force && Date.now() - lastSync < SYNC_INTERVAL) { resolve(); return; }
     uploading = true;
@@ -152,6 +162,12 @@
         try {
           if (res.status >= 200 && res.status < 300) {
             try { localStorage.setItem(LAST_SYNC_KEY, String(Date.now())); } catch { /* 存储异常不阻塞 */ }
+            try {
+              const uploaded = Number(localStorage.getItem(UPLOADED_KEY) || 0);
+              if (!Number.isFinite(uploaded) || pending.capturedAt > uploaded) {
+                localStorage.setItem(UPLOADED_KEY, String(pending.capturedAt));
+              }
+            } catch { /* 存储异常不阻塞 */ }
             // 上传期间若已捕获到更新的数据，保留它供后续上传，只清本次这份。
             try {
               if (localStorage.getItem(PENDING_KEY) === pendingText) localStorage.removeItem(PENDING_KEY);

@@ -114,6 +114,10 @@ test('provider userscripts are syntactically valid and only sync normalized stat
   // 观测顺序在读取响应体前记录，旧观测后读完也不能覆盖新观测。
   assert.match(antigravity, /const seq = \+\+captureSeq;/);
   assert.match(antigravity, /if \(seq < acceptedSeq\) return;/);
+  // 已上传观测时间独立保留，上传锁内丢弃不晚于它的待传记录，防跨标签页旧响应覆盖。
+  assert.match(antigravity, /zerexa-antigravity-uploaded-captured-at/);
+  assert.match(antigravity, /pending\.capturedAt <= uploadedAt/);
+  assert.match(antigravity, /localStorage\.setItem\(UPLOADED_KEY, String\(pending\.capturedAt\)\)/);
   // 下一轮按上次成功时间排期，不用固定周期（会被上传耗时挤到跳过一轮）。
   for (const path of ['scripts/claude-usage-stats-sync.user.js', 'scripts/commandcode-usage-stats-sync.user.js']) {
     const source = fs.readFileSync(path, 'utf8');
@@ -187,6 +191,8 @@ test('provider cards show read failure separately from empty state', async t => 
     commandcode: null,
     errors: { commandcode: true }
   });
+  const intervals = [];
+  dom.window.setInterval = (fn, ms) => { intervals.push([fn, ms]); return intervals.length; };
   dom.window.eval(fs.readFileSync('src/token-stats-client.js.txt', 'utf8'));
   const deadline = Date.now() + 2000;
   while (dom.window.document.getElementById('provider-token-stats').getAttribute('aria-busy') !== 'false') {
@@ -198,5 +204,30 @@ test('provider cards show read failure separately from empty state', async t => 
   assert.match(d.getElementById('token-stats-claude').textContent, /暂无 Claude 统计/);
   assert.match(d.getElementById('token-stats-commandcode').textContent, /Command Code 统计暂时无法读取/);
   assert.doesNotMatch(d.getElementById('token-stats-commandcode').textContent, /暂无 Command Code 统计/);
+  assert.equal(d.getElementById('provider-token-stats-retry').hidden, false);
+  // 每分钟刷新相对时间时须保留读取失败标记，不能把失败卡片刷回空状态。
+  intervals.find(([, ms]) => ms === 60000)[0]();
+  assert.match(d.getElementById('token-stats-commandcode').textContent, /Command Code 统计暂时无法读取/);
+  assert.match(d.getElementById('token-stats-claude').textContent, /暂无 Claude 统计/);
+});
+
+test('provider cards show failure, not empty state, when the first load fails', async t => {
+  const bundle = await build({ entryPoints: ['src/html.ts'], bundle: true, platform: 'node', format: 'cjs', write: false, loader: { '.txt': 'text' } });
+  const module = { exports: {} };
+  vm.runInNewContext(bundle.outputFiles[0].text, { module, exports: module.exports, require });
+  const dom = new JSDOM(module.exports.chatgptStatsPage(), { url: 'https://blog.test/token-stats', runScripts: 'outside-only' });
+  t.after(() => dom.window.close());
+  dom.window.fetch = async () => { throw Error('network down'); };
+  dom.window.eval(fs.readFileSync('src/token-stats-client.js.txt', 'utf8'));
+  const deadline = Date.now() + 2000;
+  while (dom.window.document.getElementById('provider-token-stats').getAttribute('aria-busy') !== 'false') {
+    if (Date.now() > deadline) throw Error('provider cards did not render');
+    await new Promise(r => setImmediate(r));
+  }
+  const d = dom.window.document;
+  for (const id of ['antigravity', 'claude', 'commandcode']) {
+    assert.match(d.getElementById('token-stats-' + id).textContent, /统计暂时无法读取/, id);
+    assert.doesNotMatch(d.getElementById('token-stats-' + id).textContent, /暂无 .* 统计/, id);
+  }
   assert.equal(d.getElementById('provider-token-stats-retry').hidden, false);
 });

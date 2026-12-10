@@ -11,6 +11,7 @@
   var retry = document.getElementById('provider-token-stats-retry');
   var loading = false;
   var current = null;
+  var currentErrors = {};
 
   function compact(n) {
     if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
@@ -125,6 +126,7 @@
       hasErrors = hasErrors || failed;
       // 本轮读取失败的平台保留上一轮已展示的数据，只标记无法更新。
       merged[provider.id] = failed && current ? current[provider.id] : data[provider.id];
+      currentErrors[provider.id] = failed;
       renderProvider(provider, merged[provider.id], failed);
     });
     current = merged;
@@ -148,7 +150,12 @@
       status.textContent = navigator.onLine === false ? '当前离线，暂时无法更新用量统计' : '用量统计暂时无法加载，请稍后重试';
       status.dataset.warning = 'true';
       retry.hidden = false;
-      if (!current) PROVIDERS.forEach(function (provider) { renderProvider(provider, null); });
+      PROVIDERS.forEach(function (provider) {
+        currentErrors[provider.id] = true;
+        // 首次加载失败是读取失败，不是尚无记录，不能显示空状态与安装提示。
+        if (current) updateProviderStatus(provider, current[provider.id], true);
+        else renderProvider(provider, null, true);
+      });
     } finally {
       clearTimeout(timer);
       loading = false;
@@ -160,7 +167,7 @@
   window.addEventListener('online', load);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) load(); });
   setInterval(function () {
-    if (current) PROVIDERS.forEach(function (provider) { updateProviderStatus(provider, current[provider.id]); });
+    if (current) PROVIDERS.forEach(function (provider) { updateProviderStatus(provider, current[provider.id], currentErrors[provider.id]); });
   }, 60000);
   setInterval(load, 300000);
   load();

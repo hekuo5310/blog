@@ -50,12 +50,22 @@ export function parseNavLinks(raw: string): SiteConfig['navLinks'] {
       if (text[i] === '[') depth++
       else if (text[i] === ']' && --depth === 0) { close = i; break }
     }
-    if (close < 0) continue
-    const rest = text.slice(close + 1).match(/^\(([^()\s]+)\)$/)
-    if (!rest) continue
-    const url = rest[1].trim()
+    let labelEnd = close
+    let url: string
+    if (close >= 0) {
+      const rest = text.slice(close + 1).match(/^\(([^()\s]+)\)$/)
+      if (!rest) continue
+      url = rest[1].trim()
+    } else {
+      // 兼容旧版纯文字标签中的未配平方括号，如 [a[b](/x)：
+      // 旧解析器接受这类标签，保存设置时不能把链接丢掉。
+      const legacy = text.match(/^\[(.+)\]\(([^()\s]+)\)$/)
+      if (!legacy) continue
+      labelEnd = legacy[1].length + 1
+      url = legacy[2].trim()
+    }
     if (!isSafeNavUrl(url)) continue
-    let label = text.slice(1, close)
+    let label = text.slice(1, labelEnd)
     let icon: string | undefined
     let iconAlt: string | undefined
     const image = label.match(/!\[([^\]]*)\]\(([^()\s]+)\)/)

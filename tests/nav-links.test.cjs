@@ -85,3 +85,9 @@ test('settings page documents icon links and the /todos example', () => {
   assert.match(page, /图标可单独使用或与文字组合/);
   assert.match(page, /\[\!\[待办\]\(https:\/\/weavatar\.com\/avatar\/[a-f0-9]+\) 待办\]\(\/todos\)/);
 });
+
+test('legacy plain labels with unmatched brackets survive a settings round-trip', () => {
+  const links = html.parseNavLinks('[a[b](/archive)');
+  assert.equal(JSON.stringify(links), JSON.stringify([{ label: 'a[b', url: '/archive' }]));
+  assert.equal(JSON.stringify(html.parseNavLinks(html.formatNavLinks(links))), JSON.stringify(links));
+});

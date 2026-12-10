@@ -80,6 +80,8 @@
       if (!win || typeof win.label !== 'string') continue;
       var percent = validNumber(win.usedPercent) ? win.usedPercent
         : (validNumber(win.used) && validNumber(win.cap) && win.cap > 0 ? win.used / win.cap * 100 : null);
+      // used 与 cap 各自有限，比值仍可能溢出为 Infinity；此时只显示原始用量。
+      if (percent !== null && !Number.isFinite(percent)) percent = null;
       var row = el('div', 'token-window');
       var head = el('div', 'token-window-head');
       head.append(el('span', '', win.label));

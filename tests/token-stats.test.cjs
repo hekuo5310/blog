@@ -117,8 +117,15 @@ test('provider userscripts are syntactically valid and only sync normalized stat
   // 已上传观测独立保留，上传锁内按 version 丢弃不晚于它的待传记录，
   // 防跨标签页旧响应覆盖；同一毫秒的新观测 version 更大，不会被误丢。
   assert.match(antigravity, /zerexa-antigravity-uploaded-captured-at/);
-  assert.match(antigravity, /pendingVersion <= readUploaded\(\)\.version/);
-  assert.match(antigravity, /localStorage\.setItem\(UPLOADED_KEY, JSON\.stringify\(\{ capturedAt: pending\.capturedAt, version: pendingVersion \}\)\)/);
+  assert.match(antigravity, /pendingVersion <= uploaded\.version/);
+  assert.match(antigravity, /order: Number\.isFinite\(pending\.order\) \? pending\.order : null/);
+  // 跨标签页同毫秒观测：order 在读取响应体之前从共享计数器领取，
+  // 提交与上传时按 order 拒绝旧观测，不靠读完先后抬升 version。
+  assert.match(antigravity, /zerexa-antigravity-capture-order/);
+  assert.match(antigravity, /const order = await claimOrder\(\);/);
+  assert.ok(antigravity.indexOf('await claimOrder()') < antigravity.indexOf('body.getReader()'));
+  assert.match(antigravity, /if \(order <= uploaded\.order\) return false;/);
+  assert.match(antigravity, /pending\.order <= uploaded\.order/);
   assert.match(antigravity, /if \(version <= uploaded\.version\) version = uploaded\.version \+ 1;/);
   // 捕获端读改写与上传共用同一把 Web Lock，退出临界区后再请求上传。
   assert.match(antigravity, /navigator\.locks\.request\("antigravity-stats-upload", \(\) => store\(\)\)/);
@@ -141,7 +148,11 @@ test('provider cards render windows, tokens and empty states from the aggregate 
     assert.equal(url, '/api/token-stats');
     return Response.json({
       chatgpt: null,
-      antigravity: { windows: [{ id: 'gemini-5h', label: 'Gemini · 5 小时窗口', usedPercent: 12.5, resetAt: now }], updatedAt: now },
+      antigravity: { windows: [
+        { id: 'gemini-5h', label: 'Gemini · 5 小时窗口', usedPercent: 12.5, resetAt: now },
+        // used/cap 各自有限但比值溢出：只显示原始用量，不显示 Infinity% 与进度条。
+        { id: 'overflow', label: '溢出窗口', used: 1e308, cap: 1e-308, unit: 'credits' }
+      ], updatedAt: now },
       claude: { windows: [{ id: 'five-hour', label: '5 小时窗口', usedPercent: 95 }], updatedAt: now },
       commandcode: null
     });
@@ -155,6 +166,9 @@ test('provider cards render windows, tokens and empty states from the aggregate 
   const d = dom.window.document;
   assert.match(d.getElementById('token-stats-antigravity').textContent, /Gemini · 5 小时窗口/);
   assert.match(d.getElementById('token-stats-antigravity').textContent, /12\.5%/);
+  assert.match(d.getElementById('token-stats-antigravity').textContent, /溢出窗口/);
+  assert.doesNotMatch(d.getElementById('token-stats-antigravity').textContent, /Infinity/);
+  assert.equal(d.querySelectorAll('#token-stats-antigravity .token-window-bar').length, 1);
   assert.equal(d.querySelector('#token-stats-claude .token-window-fill').dataset.level, 'danger');
   assert.match(d.getElementById('token-stats-commandcode').textContent, /暂无 Command Code 统计/);
 });

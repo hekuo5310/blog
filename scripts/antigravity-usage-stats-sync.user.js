@@ -31,25 +31,29 @@
   const PENDING_KEY = "zerexa-antigravity-pending";
   // 最近一次成功上传的观测单独保留：pending 上传后会被删除，
   // 没有它，其他标签页里后读完的旧响应仍能把旧额度重新上传覆盖新数据。
-  // 存 { capturedAt, version }：Date.now() 同一毫秒可对应多个不同观测，
-  // version 在共享锁内单调递增区分先后，不能只按 capturedAt 去重。
+  // 存 { capturedAt, version, order }：Date.now() 同一毫秒可对应多个
+  // 不同观测，不能只按 capturedAt 去重。order 是读取响应体之前在共享锁内
+  // 从跨标签页计数器领取的观测顺序，提交时按它判断新旧；version 只保证
+  // 待传记录不被误判为已上传，不能用读完的先后给旧观测抬升 version。
   const UPLOADED_KEY = "zerexa-antigravity-uploaded-captured-at";
+  const ORDER_KEY = "zerexa-antigravity-capture-order";
 
   function readUploaded() {
     try {
       const parsed = JSON.parse(localStorage.getItem(UPLOADED_KEY) || "null");
       // 旧版只存 capturedAt 数字，按 version = capturedAt 兼容。
       if (typeof parsed === "number" && Number.isFinite(parsed)) {
-        return { capturedAt: parsed, version: parsed };
+        return { capturedAt: parsed, version: parsed, order: null };
       }
       if (parsed && Number.isFinite(parsed.capturedAt)) {
         return {
           capturedAt: parsed.capturedAt,
-          version: Number.isFinite(parsed.version) ? parsed.version : parsed.capturedAt
+          version: Number.isFinite(parsed.version) ? parsed.version : parsed.capturedAt,
+          order: Number.isFinite(parsed.order) ? parsed.order : null
         };
       }
     } catch { /* 记录损坏时按无记录处理 */ }
-    return { capturedAt: 0, version: 0 };
+    return { capturedAt: 0, version: 0, order: null };
   }
   const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
 
@@ -154,7 +158,9 @@
     // 上传锁内再比一次：版本不晚于已上传观测的待传记录直接丢弃。
     // 同一毫秒的新观测 version 更大，不会被误丢。
     const pendingVersion = Number.isFinite(pending.version) ? pending.version : pending.capturedAt;
-    if (pendingVersion <= readUploaded().version) {
+    const uploaded = readUploaded();
+    if (pendingVersion <= uploaded.version ||
+        (Number.isFinite(pending.order) && uploaded.order !== null && pending.order <= uploaded.order)) {
       if (localStorage.getItem(PENDING_KEY) === pendingText) localStorage.removeItem(PENDING_KEY);
       resolve();
       return;
@@ -184,7 +190,11 @@
             try { localStorage.setItem(LAST_SYNC_KEY, String(Date.now())); } catch { /* 存储异常不阻塞 */ }
             try {
               if (pendingVersion > readUploaded().version) {
-                localStorage.setItem(UPLOADED_KEY, JSON.stringify({ capturedAt: pending.capturedAt, version: pendingVersion }));
+                localStorage.setItem(UPLOADED_KEY, JSON.stringify({
+                  capturedAt: pending.capturedAt,
+                  version: pendingVersion,
+                  order: Number.isFinite(pending.order) ? pending.order : null
+                }));
               }
             } catch { /* 存储异常不阻塞 */ }
             // 上传期间若已捕获到更新的数据，保留它供后续上传，只清本次这份。
@@ -211,7 +221,24 @@
   // 提交时拒绝早于已接受观测的结果，避免旧采集覆盖新采集。
   let captureSeq = 0;
   let acceptedSeq = 0;
-  function capture(data, seq, observedAt) {
+  // 在读取响应体之前领取跨标签页观测顺序：计数器的读改写用一把独立的
+  // Web Lock 串行化（不与上传锁共用，避免上传耗时阻塞响应体读取），
+  // 先到达的响应先领号。旧响应即使后读完，order 也
+  // 小于先提交的新观测，提交时会被拒绝；同毫秒的真正新观测 order 更大，
+  // 不会被一概拒绝。无 Web Lock 时退化为 localStorage 读改写（尽力而为）。
+  function claimOrder() {
+    const claim = () => {
+      const next = (Number(localStorage.getItem(ORDER_KEY)) || 0) + 1;
+      try { localStorage.setItem(ORDER_KEY, String(next)); } catch { /* 存储异常时仍返回本页序号 */ }
+      return next;
+    };
+    if (navigator.locks && navigator.locks.request) {
+      return navigator.locks.request("antigravity-stats-order", claim)
+        .catch(() => claim());
+    }
+    return Promise.resolve(claim());
+  }
+  function capture(data, seq, observedAt, order) {
     try {
       const windows = extractWindows(data);
       if (!windows.length) return;
@@ -221,10 +248,15 @@
         if (seq < acceptedSeq) return false;
         let existing = null;
         try { existing = JSON.parse(localStorage.getItem(PENDING_KEY) || "null"); } catch { /* 待传记录损坏时按无记录处理 */ }
-        // 其他标签页已写入更新的待传记录时，同样不能用旧观测覆盖。
-        if (existing && Number.isFinite(existing.capturedAt) && existing.capturedAt > observedAt) return false;
+        // 其他标签页已写入更新的待传记录时，同样不能用旧观测覆盖：
+        // 双方都有 order 时按 order 比（同毫秒也分先后），否则退回时间比较。
+        if (existing && Number.isFinite(existing.order) && Number.isFinite(order)) {
+          if (existing.order >= order) return false;
+        } else if (existing && Number.isFinite(existing.capturedAt) && existing.capturedAt > observedAt) return false;
         const uploaded = readUploaded();
-        if (observedAt < uploaded.capturedAt) return false;
+        if (uploaded.order !== null && Number.isFinite(order)) {
+          if (order <= uploaded.order) return false;
+        } else if (observedAt < uploaded.capturedAt) return false;
         // 同一毫秒的不同观测靠 version 区分：新观测的 version 必须
         // 大于已上传与现有待传记录的 version，否则会被当成已上传丢弃。
         let version = observedAt;
@@ -233,7 +265,7 @@
           ? existing.version
           : existing && existing.capturedAt;
         if (Number.isFinite(existingVersion) && version <= existingVersion) version = existingVersion + 1;
-        localStorage.setItem(PENDING_KEY, JSON.stringify({ windows, capturedAt: observedAt, version }));
+        localStorage.setItem(PENDING_KEY, JSON.stringify({ windows, capturedAt: observedAt, version, order }));
         acceptedSeq = seq;
         return true;
       };
@@ -250,12 +282,12 @@
     }
   }
 
-  function captureText(text, seq, observedAt) {
+  function captureText(text, seq, observedAt, order) {
     if (typeof text !== "string" || text.length > 2 * 1024 * 1024) return;
     const trimmed = text.trimStart();
     if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return;
     if (!text.includes("remainingFraction") && !text.includes("remaining_fraction")) return;
-    try { capture(JSON.parse(text), seq, observedAt); } catch { /* 不是 JSON 响应，忽略 */ }
+    try { capture(JSON.parse(text), seq, observedAt, order); } catch { /* 不是 JSON 响应，忽略 */ }
   }
 
   // 旁路观察页面自己的 fetch / XHR 响应，不改请求、不改响应。
@@ -263,6 +295,7 @@
   async function captureResponse(response) {
     const seq = ++captureSeq;
     const observedAt = Date.now();
+    const order = await claimOrder();
     try {
       // 非 2xx 是失败响应，即使带额度字段也不能记为新观测。
       if (!(response.status >= 200 && response.status < 300)) return;
@@ -286,7 +319,7 @@
       const bytes = new Uint8Array(size);
       let offset = 0;
       for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-      captureText(new TextDecoder().decode(bytes), seq, observedAt);
+      captureText(new TextDecoder().decode(bytes), seq, observedAt, order);
     } catch { /* ignore */ }
   }
   const originalFetch = pageWindow.fetch;
@@ -309,8 +342,15 @@
         this.addEventListener("load", () => {
           try {
             if (!(this.status >= 200 && this.status < 300)) return;
-            if (this.responseType === "json") capture(this.response, ++captureSeq, Date.now());
-            else if (!this.responseType || this.responseType === "text") captureText(this.responseText, ++captureSeq, Date.now());
+            const seq = ++captureSeq;
+            const observedAt = Date.now();
+            const response = this.response;
+            const responseText = this.responseText;
+            const responseType = this.responseType;
+            claimOrder().then(order => {
+              if (responseType === "json") capture(response, seq, observedAt, order);
+              else if (!responseType || responseType === "text") captureText(responseText, seq, observedAt, order);
+            }).catch(() => {});
           } catch { /* ignore */ }
         });
       }

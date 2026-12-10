@@ -172,28 +172,41 @@
     });
   }
 
-  function capture(data) {
+  // 观测顺序在读取响应体之前记录：先开始读取的旧响应可能后读完，
+  // 提交时拒绝早于已接受观测的结果，避免旧采集覆盖新采集。
+  let captureSeq = 0;
+  let acceptedSeq = 0;
+  function capture(data, seq, observedAt) {
     try {
       const windows = extractWindows(data);
       if (!windows.length) return;
-      localStorage.setItem(PENDING_KEY, JSON.stringify({ windows, capturedAt: Date.now() }));
+      if (seq < acceptedSeq) return;
+      // 其他标签页已写入更新的待传记录时，同样不能用旧观测覆盖。
+      try {
+        const existing = JSON.parse(localStorage.getItem(PENDING_KEY) || "null");
+        if (existing && Number.isFinite(existing.capturedAt) && existing.capturedAt > observedAt) return;
+      } catch { /* 待传记录损坏时按无记录处理 */ }
+      localStorage.setItem(PENDING_KEY, JSON.stringify({ windows, capturedAt: observedAt }));
+      acceptedSeq = seq;
       maybeUpload();
     } catch (error) {
       console.error("[Antigravity Stats] Capture error:", error);
     }
   }
 
-  function captureText(text) {
+  function captureText(text, seq, observedAt) {
     if (typeof text !== "string" || text.length > 2 * 1024 * 1024) return;
     const trimmed = text.trimStart();
     if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return;
     if (!text.includes("remainingFraction") && !text.includes("remaining_fraction")) return;
-    try { capture(JSON.parse(text)); } catch { /* 不是 JSON 响应，忽略 */ }
+    try { capture(JSON.parse(text), seq, observedAt); } catch { /* 不是 JSON 响应，忽略 */ }
   }
 
   // 旁路观察页面自己的 fetch / XHR 响应，不改请求、不改响应。
   const MAX_CAPTURE_BYTES = 2 * 1024 * 1024;
   async function captureResponse(response) {
+    const seq = ++captureSeq;
+    const observedAt = Date.now();
     try {
       // 非 2xx 是失败响应，即使带额度字段也不能记为新观测。
       if (!(response.status >= 200 && response.status < 300)) return;
@@ -217,7 +230,7 @@
       const bytes = new Uint8Array(size);
       let offset = 0;
       for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-      captureText(new TextDecoder().decode(bytes));
+      captureText(new TextDecoder().decode(bytes), seq, observedAt);
     } catch { /* ignore */ }
   }
   const originalFetch = pageWindow.fetch;
@@ -240,8 +253,8 @@
         this.addEventListener("load", () => {
           try {
             if (!(this.status >= 200 && this.status < 300)) return;
-            if (this.responseType === "json") capture(this.response);
-            else if (!this.responseType || this.responseType === "text") captureText(this.responseText);
+            if (this.responseType === "json") capture(this.response, ++captureSeq, Date.now());
+            else if (!this.responseType || this.responseType === "text") captureText(this.responseText, ++captureSeq, Date.now());
           } catch { /* ignore */ }
         });
       }

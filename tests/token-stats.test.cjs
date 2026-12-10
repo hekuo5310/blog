@@ -111,6 +111,9 @@ test('provider userscripts are syntactically valid and only sync normalized stat
   // 非 2xx 响应不采集：fetch 与 XHR 入口都先查状态。
   assert.match(antigravity, /response\.status >= 200 && response\.status < 300/);
   assert.match(antigravity, /this\.status >= 200 && this\.status < 300/);
+  // 观测顺序在读取响应体前记录，旧观测后读完也不能覆盖新观测。
+  assert.match(antigravity, /const seq = \+\+captureSeq;/);
+  assert.match(antigravity, /if \(seq < acceptedSeq\) return;/);
   // 下一轮按上次成功时间排期，不用固定周期（会被上传耗时挤到跳过一轮）。
   for (const path of ['scripts/claude-usage-stats-sync.user.js', 'scripts/commandcode-usage-stats-sync.user.js']) {
     const source = fs.readFileSync(path, 'utf8');
@@ -146,4 +149,54 @@ test('provider cards render windows, tokens and empty states from the aggregate 
   assert.match(d.getElementById('token-stats-antigravity').textContent, /12\.5%/);
   assert.equal(d.querySelector('#token-stats-claude .token-window-fill').dataset.level, 'danger');
   assert.match(d.getElementById('token-stats-commandcode').textContent, /暂无 Command Code 统计/);
+});
+
+test('aggregate API isolates a single provider read failure', async () => {
+  const f = fixture();
+  assert.equal((await f.send('claude', claudePayload())).status, 200);
+  assert.equal((await f.send('commandcode', commandcodePayload())).status, 200);
+  // ChatGPT 与 Antigravity 记录损坏，其余平台仍须正常返回并单独标记失败。
+  f.map.set('profile', 'not-json');
+  f.map.set('provider:antigravity', '{"windows":"broken"}');
+  const response = await f.get('/api/token-stats');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Cache-Control'), 'no-store');
+  const all = await response.json();
+  assert.equal(all.chatgpt, null);
+  assert.equal(all.antigravity, null);
+  assert.deepEqual(all.errors, { chatgpt: true, antigravity: true });
+  assert.equal(all.claude.windows.length, 2);
+  assert.equal(all.commandcode.totalTokens, 1234567);
+});
+
+test('provider cards show read failure separately from empty state', async t => {
+  const bundle = await build({ entryPoints: ['src/html.ts'], bundle: true, platform: 'node', format: 'cjs', write: false, loader: { '.txt': 'text' } });
+  const module = { exports: {} };
+  vm.runInNewContext(bundle.outputFiles[0].text, { module, exports: module.exports, require });
+  const html = module.exports.chatgptStatsPage();
+  // 大数值详情允许换行断行，窄视口下不横向溢出。
+  assert.match(html, /\.token-window-detail\{[^}]*overflow-wrap:anywhere/);
+  assert.doesNotMatch(html, /\.token-window-detail\{[^}]*white-space:nowrap/);
+  const dom = new JSDOM(html, { url: 'https://blog.test/token-stats', runScripts: 'outside-only' });
+  t.after(() => dom.window.close());
+  const now = new Date().toISOString();
+  dom.window.fetch = async () => Response.json({
+    chatgpt: null,
+    antigravity: { windows: [{ id: 'gemini-5h', label: 'Gemini · 5 小时窗口', usedPercent: 12.5 }], updatedAt: now },
+    claude: null,
+    commandcode: null,
+    errors: { commandcode: true }
+  });
+  dom.window.eval(fs.readFileSync('src/token-stats-client.js.txt', 'utf8'));
+  const deadline = Date.now() + 2000;
+  while (dom.window.document.getElementById('provider-token-stats').getAttribute('aria-busy') !== 'false') {
+    if (Date.now() > deadline) throw Error('provider cards did not render');
+    await new Promise(r => setImmediate(r));
+  }
+  const d = dom.window.document;
+  assert.match(d.getElementById('token-stats-antigravity').textContent, /12\.5%/);
+  assert.match(d.getElementById('token-stats-claude').textContent, /暂无 Claude 统计/);
+  assert.match(d.getElementById('token-stats-commandcode').textContent, /Command Code 统计暂时无法读取/);
+  assert.doesNotMatch(d.getElementById('token-stats-commandcode').textContent, /暂无 Command Code 统计/);
+  assert.equal(d.getElementById('provider-token-stats-retry').hidden, false);
 });

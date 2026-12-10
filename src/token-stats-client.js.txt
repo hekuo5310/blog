@@ -40,26 +40,27 @@
   }
   function validNumber(value) { return typeof value === 'number' && Number.isFinite(value) && value >= 0; }
 
-  function updateProviderStatus(provider, data) {
+  function updateProviderStatus(provider, data, failed) {
     var section = document.getElementById('token-stats-' + provider.id);
     if (!section) return;
     var state = section.querySelector('[data-provider-status]');
     if (!data || !Number.isFinite(Date.parse(data.updatedAt))) {
-      state.textContent = provider.empty;
-      state.dataset.warning = 'false';
+      // 读取失败与尚无记录是两种状态，不能把失败显示成空状态。
+      state.textContent = failed ? provider.name + ' 统计暂时无法读取，请稍后重试' : provider.empty;
+      state.dataset.warning = String(!!failed);
       return;
     }
     var stale = Date.now() - Date.parse(data.updatedAt) > 86400000;
-    state.textContent = (stale ? '统计数据可能尚未同步 · ' : '最近同步 ') + relativeTime(data.updatedAt)
+    state.textContent = (failed ? '统计暂时无法更新 · 最近同步 ' : stale ? '统计数据可能尚未同步 · ' : '最近同步 ') + relativeTime(data.updatedAt)
       + '（' + new Date(data.updatedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) + ' UTC+8）';
-    state.dataset.warning = String(stale);
+    state.dataset.warning = String(stale || !!failed);
   }
-  function renderProvider(provider, data) {
+  function renderProvider(provider, data, failed) {
     var section = document.getElementById('token-stats-' + provider.id);
     if (!section) return;
     var body = section.querySelector('[data-provider-body]');
     body.replaceChildren();
-    updateProviderStatus(provider, data);
+    updateProviderStatus(provider, data, failed);
     if (!data || !Number.isFinite(Date.parse(data.updatedAt))) return;
 
     var metrics = el('div', 'stats-kpis');
@@ -115,10 +116,21 @@
   }
 
   function render(data) {
-    current = data || {};
-    PROVIDERS.forEach(function (provider) { renderProvider(provider, current[provider.id]); });
-    status.textContent = '由浏览器油猴脚本同步的用量统计';
-    status.dataset.warning = 'false';
+    data = data || {};
+    var errors = data.errors && typeof data.errors === 'object' ? data.errors : {};
+    var merged = {};
+    var hasErrors = false;
+    PROVIDERS.forEach(function (provider) {
+      var failed = !!errors[provider.id];
+      hasErrors = hasErrors || failed;
+      // 本轮读取失败的平台保留上一轮已展示的数据，只标记无法更新。
+      merged[provider.id] = failed && current ? current[provider.id] : data[provider.id];
+      renderProvider(provider, merged[provider.id], failed);
+    });
+    current = merged;
+    status.textContent = hasErrors ? '部分用量统计暂时无法读取，其余已更新' : '由浏览器油猴脚本同步的用量统计';
+    status.dataset.warning = String(hasErrors);
+    retry.hidden = !hasErrors;
   }
 
   async function load() {

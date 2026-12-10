@@ -179,14 +179,29 @@ export async function publicProviderTokenStats(c: Context<{ Bindings: Env }>) {
 export async function publicAllTokenStats(c: Context<{ Bindings: Env }>) {
   c.header('Cache-Control', 'no-store')
   if (!c.env.CHATGPT_STATS) return c.json({ error: '统计存储尚未配置' }, 503)
-  try {
-    const [chatgpt, antigravity, claude, commandcode] = await Promise.all([
-      publicChatGPTStatsData(c.env),
-      readProvider(c, 'antigravity'),
-      readProvider(c, 'claude'),
-      readProvider(c, 'commandcode'),
-    ])
+  // 单个平台的记录损坏或读取失败不能拖垮其余平台：保留读取成功的结果，
+  // 失败的平台在 errors 中单独标记，客户端据此显示读取失败而非空状态。
+  const names = ['chatgpt', ...TOKEN_STATS_PROVIDERS] as const
+  const results = await Promise.allSettled([
+    publicChatGPTStatsData(c.env),
+    readProvider(c, 'antigravity'),
+    readProvider(c, 'claude'),
+    readProvider(c, 'commandcode'),
+  ])
+  if (results.every(result => result.status === 'rejected')) {
+    return c.json({ error: '统计读取失败，请稍后重试' }, 503)
+  }
+  const body: Record<string, unknown> = {}
+  const errors: Record<string, true> = {}
+  results.forEach((result, index) => {
+    if (result.status === 'fulfilled') body[names[index]] = result.value
+    else { body[names[index]] = null; errors[names[index]] = true }
+  })
+  if (Object.keys(errors).length) {
+    // 部分失败的结果不缓存，避免失败状态被 CDN 固定 5 分钟。
+    body.errors = errors
+  } else {
     c.header('Cache-Control', 'public, max-age=300')
-    return c.json({ chatgpt, antigravity, claude, commandcode })
-  } catch { return c.json({ error: '统计读取失败，请稍后重试' }, 503) }
+  }
+  return c.json(body)
 }

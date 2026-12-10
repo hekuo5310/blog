@@ -51,7 +51,10 @@
           try { resolve(JSON.parse(res.responseText)); }
           catch (error) { reject(error); }
         },
-        onerror: reject
+        timeout: 30000,
+        onerror: reject,
+        ontimeout: () => reject(new Error(path + " -> timeout")),
+        onabort: () => reject(new Error(path + " -> aborted"))
       });
     });
   }
@@ -121,6 +124,7 @@
   }
 
   function upload(payload) {
+    return new Promise(resolve => {
     GM_xmlhttpRequest({
       method: "POST",
       url: WORKER_URL,
@@ -129,6 +133,7 @@
         "Authorization": `Bearer ${SYNC_TOKEN}`
       },
       data: JSON.stringify(payload),
+      timeout: 30000,
       onload(res) {
         if (res.status >= 200 && res.status < 300) {
           localStorage.setItem(LAST_SYNC_KEY, String(Date.now()));
@@ -136,10 +141,15 @@
         } else {
           console.error("[Command Code Stats] Upload failed:", res.status, res.responseText);
         }
+        resolve();
       },
       onerror(error) {
         console.error("[Command Code Stats] Worker request failed:", error);
-      }
+        resolve();
+      },
+      ontimeout() { resolve(); },
+      onabort() { resolve(); }
+    });
     });
   }
 
@@ -154,7 +164,10 @@
           try { resolve({ ok: true, data: JSON.parse(res.responseText) }); }
           catch { resolve({ ok: false }); }
         },
-        onerror() { resolve({ ok: false }); }
+        timeout: 30000,
+        onerror() { resolve({ ok: false }); },
+        ontimeout() { resolve({ ok: false }); },
+        onabort() { resolve({ ok: false }); }
       });
     });
   }
@@ -215,7 +228,7 @@
           return;
         }
       }
-      upload(payload);
+      await upload(payload); // 等上传结束再释放 Web Lock
     } catch (error) {
       console.error("[Command Code Stats] Sync error:", error);
     }

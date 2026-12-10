@@ -92,6 +92,7 @@
   }
 
   function upload(payload) {
+    return new Promise(resolve => {
     GM_xmlhttpRequest({
       method: "POST",
       url: WORKER_URL,
@@ -100,6 +101,7 @@
         "Authorization": `Bearer ${SYNC_TOKEN}`
       },
       data: JSON.stringify(payload),
+      timeout: 30000,
       onload(res) {
         if (res.status >= 200 && res.status < 300) {
           localStorage.setItem(LAST_SYNC_KEY, String(Date.now()));
@@ -107,10 +109,15 @@
         } else {
           console.error("[Claude Stats] Upload failed:", res.status, res.responseText);
         }
+        resolve();
       },
       onerror(error) {
         console.error("[Claude Stats] Worker request failed:", error);
-      }
+        resolve();
+      },
+      ontimeout() { resolve(); },
+      onabort() { resolve(); }
+    });
     });
   }
 
@@ -133,7 +140,7 @@
         console.error("[Claude Stats] Unexpected usage response:", usage);
         return;
       }
-      upload(payload);
+      await upload(payload); // 等上传结束再释放 Web Lock
     } catch (error) {
       console.error("[Claude Stats] Sync error:", error);
     }

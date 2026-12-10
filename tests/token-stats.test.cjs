@@ -64,6 +64,7 @@ test('unknown providers, bad auth and invalid payloads never reach KV', async ()
     { windows: [{ id: 'x', label: 'x', usedPercent: 1001 }] },
     { windows: [{ id: 'x', label: 'x', used: 1, cap: 0 }] },
     { windows: [{ id: 'x', label: 'x', usedPercent: 1, resetAt: 'tomorrow' }] },
+    { windows: [{ id: 'x', label: 'x', usedPercent: 1, resetAt: '9999-12-31T23:30:00-01:00' }] },
     { windows: [{ id: 'x', label: 'x', usedPercent: 1 }, { id: 'x', label: 'y', usedPercent: 2 }] },
     { totalTokens: 1, apiKey: 'must-not-store' },
     { windows: [{ id: 'x', label: 'x', usedPercent: 1, cookie: 'must-not-store' }] },

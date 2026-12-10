@@ -133,6 +133,7 @@
         "Authorization": `Bearer ${SYNC_TOKEN}`
       },
       data: JSON.stringify({ windows: pending.windows }),
+      timeout: 30000,
       onload(res) {
         if (res.status >= 200 && res.status < 300) {
           localStorage.setItem(LAST_SYNC_KEY, String(Date.now()));
@@ -148,7 +149,8 @@
         console.error("[Antigravity Stats] Worker request failed:", error);
         finish();
       },
-      ontimeout() { finish(); }
+      ontimeout() { finish(); },
+      onabort() { finish(); }
     });
   }
 

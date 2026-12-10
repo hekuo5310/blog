@@ -419,8 +419,8 @@ Invoke-RestMethod -Uri 'https://blog.hekuo.workers.dev/api/chatgpt-stats'
 
 ```text
 [归档](/archive)
-[![待办](/favicon.ico)](/todos)
-[![待办](/favicon.ico) 待办](/todos)
+[![待办](https://weavatar.com/avatar/a41cf00f35de0918d7bba5e50e399acb)](/todos)
+[![待办](https://weavatar.com/avatar/a41cf00f35de0918d7bba5e50e399acb) 待办](/todos)
 ```
 
 图标只接受站内路径与 http(s) 地址，链接只接受站内路径、锚点、http(s) 与 mailto，`javascript:`、`data:` 等协议会被拒绝。`/todos` 始终可通过顶栏前往：未自定义时顶栏显示内置「待办」按钮；自定义链接已指向 `/todos` 时只显示自定义链接，不重复渲染内置按钮。纯图标链接使用图片 alt 作为无障碍名称。

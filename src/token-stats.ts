@@ -86,6 +86,8 @@ export function validateProviderTokenStats(value: unknown): ProviderTokenStats |
       if ('resetAt' in row) {
         if (!isoTime(row.resetAt)) return null
         window.resetAt = new Date(row.resetAt).toISOString()
+        // 归一化后必须是四位年份，否则写入成功却读不回来
+        if (!/^\d{4}-/.test(window.resetAt)) return null
       }
       if (window.usedPercent === undefined && window.used === undefined) return null
       seen.add(row.id)

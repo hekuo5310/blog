@@ -26,8 +26,8 @@ export const DEFAULT_CONFIG: SiteConfig = { title: 'Blog', desc: '欢迎来到�
  * 解析设置中的导航链接，每行一个 Markdown 链接。标签可以是纯文字，
  * 也可以包含一张非文字图标（图片），图标可单独使用或与文字组合：
  *   [归档](/archive)
- *   [![待办](/favicon.ico)](/todos)
- *   [![待办](/favicon.ico) 待办](/todos)
+ *   [![待办](https://weavatar.com/avatar/a41cf00f35de0918d7bba5e50e399acb)](/todos)
+ *   [![待办](https://weavatar.com/avatar/a41cf00f35de0918d7bba5e50e399acb) 待办](/todos)
  * 链接只接受站内路径、锚点、http(s) 与 mailto；图标只接受站内路径与
  * http(s)，javascript:/data: 等协议会被拒绝，避免顶栏成为注入入口。
  */
@@ -85,7 +85,11 @@ export function formatNavLinks(links: SiteConfig['navLinks']): string {
 /** 自定义顶栏是否已包含指向某站内路径的链接（忽略尾斜杠、查询与锚点）。 */
 export function navLinksContainPath(links: SiteConfig['navLinks'], path: string): boolean {
   return links.some(link => {
-    const target = link.url.split(/[?#]/)[0].replace(/\/+$/, '') || '/'
+    let target = link.url.split(/[?#]/)[0]
+    // 绝对地址按路径比较（本站域名下的 /todos 也算已包含）
+    target = target.replace(/^https?:\/\/[^/]+/i, '')
+    // 只去一个尾斜杠：/todos/ 可达（有重定向），/todos// 不可达、不去重
+    target = target.replace(/\/$/, '') || '/'
     return target === path
   })
 }
@@ -1497,7 +1501,7 @@ ${saved ? '<p style="color:green;margin-bottom:1rem">已保存</p>' : ''}
   <label style="font-size:.85rem;color:#555">首页描述</label>
   <textarea class="pf-input" name="desc" rows="3">${esc(cfg.desc)}</textarea>
   <label style="font-size:.85rem;color:#555">自定义顶栏（每行一条 Markdown 链接；标签可含图标图片，图标可单独使用或与文字组合。自定义链接指向 /todos 时，顶栏不再重复显示内置「待办」按钮）</label>
-  <textarea class="pf-input" name="navLinks" rows="5" placeholder="[归档](/archive)&#10;[![待办](/favicon.ico) 待办](/todos)&#10;[![关于](https://example.com/icon.png)](/p/about)">${esc(navLinksVal)}</textarea>
+  <textarea class="pf-input" name="navLinks" rows="5" placeholder="[归档](/archive)&#10;[![待办](https://weavatar.com/avatar/a41cf00f35de0918d7bba5e50e399acb) 待办](/todos)&#10;[![关于](https://example.com/icon.png)](/p/about)">${esc(navLinksVal)}</textarea>
   <div><button class="btn" type="submit">保存</button></div>
 </form></div>
 <style>.pf-input{padding:.65rem 1rem;border:1px solid var(--input-border);border-radius:6px;font-size:.95rem;outline:none;font-family:inherit;width:100%;background:var(--surface);color:var(--text)}.pf-input:focus{border-color:var(--text)}</style>`, true, undefined, cfg)

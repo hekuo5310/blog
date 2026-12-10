@@ -40,12 +40,10 @@
   }
   function validNumber(value) { return typeof value === 'number' && Number.isFinite(value) && value >= 0; }
 
-  function renderProvider(provider, data) {
+  function updateProviderStatus(provider, data) {
     var section = document.getElementById('token-stats-' + provider.id);
     if (!section) return;
-    var body = section.querySelector('[data-provider-body]');
     var state = section.querySelector('[data-provider-status]');
-    body.replaceChildren();
     if (!data || !Number.isFinite(Date.parse(data.updatedAt))) {
       state.textContent = provider.empty;
       state.dataset.warning = 'false';
@@ -55,6 +53,14 @@
     state.textContent = (stale ? '统计数据可能尚未同步 · ' : '最近同步 ') + relativeTime(data.updatedAt)
       + '（' + new Date(data.updatedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) + ' UTC+8）';
     state.dataset.warning = String(stale);
+  }
+  function renderProvider(provider, data) {
+    var section = document.getElementById('token-stats-' + provider.id);
+    if (!section) return;
+    var body = section.querySelector('[data-provider-body]');
+    body.replaceChildren();
+    updateProviderStatus(provider, data);
+    if (!data || !Number.isFinite(Date.parse(data.updatedAt))) return;
 
     var metrics = el('div', 'stats-kpis');
     if (validNumber(data.totalTokens)) metrics.append(metric('Tokens', compact(data.totalTokens), numberText(data.totalTokens) + ' Tokens'));
@@ -135,6 +141,9 @@
   retry.addEventListener('click', load);
   window.addEventListener('online', load);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) load(); });
+  setInterval(function () {
+    if (current) PROVIDERS.forEach(function (provider) { updateProviderStatus(provider, current[provider.id]); });
+  }, 60000);
   setInterval(load, 300000);
   load();
 })();

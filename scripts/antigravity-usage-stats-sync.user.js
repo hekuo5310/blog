@@ -88,7 +88,11 @@
           if (window) found.set(window.id, window);
         });
       }
-      for (const value of Object.values(node)) visit(value, depth + 1);
+      for (const [key, value] of Object.entries(node)) {
+        // groups / buckets 已在上面转换过，不再递归进入，避免重复窗口。
+        if ((key === "groups" && Array.isArray(node.groups)) || (key === "buckets" && Array.isArray(node.buckets))) continue;
+        visit(value, depth + 1);
+      }
     }
     visit(data, 0);
     return [...found.values()].slice(0, 12);
@@ -101,7 +105,8 @@
 
   function uploadPending() {
     let pending = null;
-    try { pending = JSON.parse(localStorage.getItem(PENDING_KEY) || "null"); } catch { pending = null; }
+    const pendingText = localStorage.getItem(PENDING_KEY);
+    try { pending = JSON.parse(pendingText || "null"); } catch { pending = null; }
     if (!pending || !Array.isArray(pending.windows) || !pending.windows.length) return;
     const lastSync = Number(localStorage.getItem(LAST_SYNC_KEY) || 0);
     if (Date.now() - lastSync < SYNC_INTERVAL) return;
@@ -116,7 +121,8 @@
       onload(res) {
         if (res.status >= 200 && res.status < 300) {
           localStorage.setItem(LAST_SYNC_KEY, String(Date.now()));
-          localStorage.removeItem(PENDING_KEY);
+          // 上传期间若已捕获到更新的数据，保留它供后续上传，只清本次这份。
+          if (localStorage.getItem(PENDING_KEY) === pendingText) localStorage.removeItem(PENDING_KEY);
           console.log("[Antigravity Stats] Synced successfully");
         } else {
           console.error("[Antigravity Stats] Upload failed:", res.status, res.responseText);
@@ -148,13 +154,37 @@
   }
 
   // 旁路观察页面自己的 fetch / XHR 响应，不改请求、不改响应。
+  const MAX_CAPTURE_BYTES = 2 * 1024 * 1024;
+  async function captureResponse(response) {
+    try {
+      // 只看 JSON 响应：流式聊天等非 JSON 响应直接跳过，不克隆、不缓冲。
+      const type = response.headers && response.headers.get("content-type") || "";
+      if (!/json/i.test(type)) return;
+      const length = Number(response.headers.get("content-length") || 0);
+      if (length > MAX_CAPTURE_BYTES) return;
+      const body = response.clone().body;
+      if (!body || typeof body.getReader !== "function") return;
+      const reader = body.getReader();
+      const chunks = [];
+      let size = 0;
+      while (true) {
+        const part = await reader.read();
+        if (part.done) break;
+        size += part.value.byteLength;
+        if (size > MAX_CAPTURE_BYTES) { await reader.cancel(); return; }
+        chunks.push(part.value);
+      }
+      const bytes = new Uint8Array(size);
+      let offset = 0;
+      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+      captureText(new TextDecoder().decode(bytes));
+    } catch { /* ignore */ }
+  }
   const originalFetch = pageWindow.fetch;
   if (typeof originalFetch === "function") {
     pageWindow.fetch = function (...args) {
       const result = originalFetch.apply(this, args);
-      result.then(response => {
-        try { response.clone().text().then(captureText).catch(() => {}); } catch { /* ignore */ }
-      }).catch(() => {});
+      result.then(captureResponse).catch(() => {});
       return result;
     };
   }

@@ -155,10 +155,22 @@
       }
       const lastSync = Number(localStorage.getItem(LAST_SYNC_KEY) || 0);
       if (Date.now() - lastSync < SYNC_INTERVAL) return;
+      // 组织账号的用量按组织隔离，先取 orgId 并带到用量/账单请求；
+      // 个人账号或 whoami 失败时不带参数，行为与之前一致。
+      let orgQuery = "";
+      try {
+        const whoami = await apiGet("/alpha/whoami");
+        const orgId = whoami && (whoami.orgId || whoami.organizationId ||
+          (whoami.org && whoami.org.id) || (whoami.organization && whoami.organization.id) ||
+          (whoami.user && whoami.user.orgId));
+        if (typeof orgId === "string" && orgId) orgQuery = "?orgId=" + encodeURIComponent(orgId);
+      } catch (error) {
+        console.error("[Command Code Stats] whoami failed, continuing without org scope:", error);
+      }
       // 两个接口任一成功即可同步，另一个失败只记日志（alpha 接口可能变动）。
       const [summary, credits] = await Promise.allSettled([
-        apiGet("/alpha/usage/summary"),
-        apiGet("/alpha/billing/credits")
+        apiGet("/alpha/usage/summary" + orgQuery),
+        apiGet("/alpha/billing/credits" + orgQuery)
       ]);
       if (summary.status === "rejected") console.error("[Command Code Stats] summary failed:", summary.reason);
       if (credits.status === "rejected") console.error("[Command Code Stats] credits failed:", credits.reason);

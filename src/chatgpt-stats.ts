@@ -89,18 +89,24 @@ export async function updateChatGPTStats(c: Context<{ Bindings: Env }>) {
   catch { return c.json({ error: '统计保存失败，请稍后重试' }, 503) }
   return c.json({ ok: true, updatedAt: stored.updatedAt })
 }
+export async function publicChatGPTStatsData(env: Env): Promise<StoredChatGPTStats | null> {
+  const raw = await env.CHATGPT_STATS!.get('profile')
+  if (raw === null) return null
+  const stored: unknown = JSON.parse(raw)
+  if (!object(stored)) throw new Error('invalid stored stats')
+  const { updatedAt, ...payload } = stored
+  const stats = validateChatGPTStats(payload)
+  if (!stats || typeof updatedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(updatedAt) || !Number.isFinite(Date.parse(updatedAt))) {
+    throw new Error('invalid stored stats')
+  }
+  return { ...stats, updatedAt }
+}
 export async function publicChatGPTStats(c: Context<{ Bindings: Env }>) {
   c.header('Cache-Control', 'no-store')
   if (!c.env.CHATGPT_STATS) return c.json({ error: '统计存储尚未配置' }, 503)
   try {
-    const raw = await c.env.CHATGPT_STATS.get('profile')
-    if (raw === null) { c.header('Cache-Control', 'public, max-age=300'); return c.json(null) }
-    const stored: unknown = JSON.parse(raw)
-    if (!object(stored)) return c.json({ error: '统计数据暂不可用' }, 503)
-    const { updatedAt, ...payload } = stored
-    const stats = validateChatGPTStats(payload)
-    if (!stats || typeof updatedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(updatedAt) || !Number.isFinite(Date.parse(updatedAt))) return c.json({ error: '统计数据暂不可用' }, 503)
+    const stats = await publicChatGPTStatsData(c.env)
     c.header('Cache-Control', 'public, max-age=300')
-    return c.json({ ...stats, updatedAt })
+    return c.json(stats)
   } catch { return c.json({ error: '统计读取失败，请稍后重试' }, 503) }
 }

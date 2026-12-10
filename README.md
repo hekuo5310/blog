@@ -325,11 +325,11 @@ npm run dev
 
 离线浏览器脚本使用 `.js.txt` 保存，由 Wrangler 默认 Text 模块规则导入为字符串，再通过 `.js` HTTP 路由提供，避免在 Worker 启动时执行浏览器代码。Marked 18.0.6 与 DOMPurify 3.4.12 的浏览器发行脚本保存在同一目录，保留原版权声明；升级依赖时同步这两份文本资源。`npm run check` 还检查 Wrangler 实际产物并验证服务器启动和四个脚本资源路由。
 
-## ChatGPT Token 统计展示
+## Token 统计展示（ChatGPT / Antigravity / Claude / Command Code）
 
-完整配置步骤见 [ChatGPT 使用统计配置指南](docs/chatgpt-stats.md)，包含 KV、同步密钥、现有 UserScript 配置、首次同步、接口测试与常见问题。
+ChatGPT 配置步骤见 [ChatGPT 使用统计配置指南](docs/chatgpt-stats.md)；Antigravity（反重力）、Claude、Command Code 的油猴脚本与接口见 [Token 统计配置指南](docs/token-stats.md)。四者共用同一个 `SYNC_TOKEN` 与 `CHATGPT_STATS` KV，无需新增 Secret。
 
-独立页面 `/chatgpt-stats` 的「ChatGPT 使用统计」卡片展示累计 Tokens、单日峰值、最长任务、最长/当前连续天数、最近同步时间、全年逐日热力图及轻量 SVG 累计曲线。沿用博客卡片、CSS 变量和深色模式；移动端只在热力图内部横向滚动。支持 skeleton、空数据、失败重试及超过 24 小时的「统计数据可能尚未同步」提示。页面每分钟更新相对时间，每 5 分钟刷新公开数据。
+独立页面 `/chatgpt-stats`（别名 `/token-stats`）的「ChatGPT 使用统计」卡片展示累计 Tokens、单日峰值、最长任务、最长/当前连续天数、最近同步时间、全年逐日热力图及轻量 SVG 累计曲线；其下 Antigravity、Claude、Command Code 三张卡片由各自的油猴脚本同步（`scripts/*-usage-stats-sync.user.js`）：Antigravity 与 Claude 展示 5 小时 / 每周等窗口的已用百分比与重置时间（两平台不公开累计 Token 数），Command Code 展示账期 Tokens、请求数、Credits 与窗口用量。接口为 `POST /api/token-stats/{antigravity|claude|commandcode}/update` 与公开 `GET /api/token-stats`（含 ChatGPT 的聚合读取），校验/存储在 `src/token-stats.ts`。沿用博客卡片、CSS 变量和深色模式；移动端只在热力图内部横向滚动。支持 skeleton、空数据、失败重试及超过 24 小时的「统计数据可能尚未同步」提示。页面每分钟更新相对时间，每 5 分钟刷新公开数据。
 
 ### 固定接口与同步协议
 
@@ -406,12 +406,24 @@ Invoke-RestMethod -Uri 'https://blog.hekuo.workers.dev/api/chatgpt-stats'
 
 验证命令为项目现有 `npm run check`（测试、TypeScript、Wrangler 实际打包及产物启动检查）；没有独立 lint/build 脚本。`jsdom` 仅用于开发测试，不进入博客浏览器运行包。新增回归测试覆盖固定客户端协议、鉴权、字节上限、敏感字段拒绝、KV 故障、会话隔离、格式、365/366 格热力图、SVG、空数据、过期和错误重试状态。
 
-离线整站包包含 `/chatgpt-stats` 的页面外壳；统计 API 始终通过网络读取，断网时页面显示离线提示。
+离线整站包包含 `/chatgpt-stats` 与 `/token-stats` 的页面外壳；统计 API 始终通过网络读取，断网时页面显示离线提示。
 
 
 ## 友链页面
 
 `/p/friend-link` 使用博客原生配色、6px 圆角和响应式卡片展示友链，并提供本站名称、简介及网址的复制按钮。在后台导航「友链」或 `/admin/friend-links` 使用普通表单新增、编辑、删除和排序，填写站名、网址、简介、可选头像，不需要编写 Markdown。旧列表自动带入管理表单，首次保存时转成结构化内容，保留其他友链和原页面介绍；数据仍复用已有页面存储。头像留空时通过只读接口读取已配置友链网页 head 中的 icon（支持相对路径和 base），头像失败也会先尝试该 icon，再尝试 /favicon.ico，均失败后显示站名首字。图标读取限制超时、大小及跳转次数，只允许公开 HTTP/HTTPS 地址，不转发访客凭据，并缓存结果一小时。本站图标使用 https://weavatar.com/avatar/a41cf00f35de0918d7bba5e50e399acb，同时声明在页面 head 中并加入站点信息复制内容。本站信息跟随站点设置与当前访问域名，离线包也包含卡片布局。保存使用现有管理员会话、同源校验及并发冲突检查。
+
+## 自定义顶栏
+
+后台「设置」中的自定义顶栏每行一条 Markdown 链接，标签可以是纯文字，也可以包含非文字的图标图片，图标可单独使用或与文字组合：
+
+```text
+[归档](/archive)
+[![待办](/favicon.ico)](/todos)
+[![待办](/favicon.ico) 待办](/todos)
+```
+
+图标只接受站内路径与 http(s) 地址，链接只接受站内路径、锚点、http(s) 与 mailto，`javascript:`、`data:` 等协议会被拒绝。`/todos` 始终可通过顶栏前往：未自定义时顶栏显示内置「待办」按钮；自定义链接已指向 `/todos` 时只显示自定义链接，不重复渲染内置按钮。纯图标链接使用图片 alt 作为无障碍名称。
 
 ## 待办清单与讨论
 

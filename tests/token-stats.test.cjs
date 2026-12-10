@@ -1,0 +1,135 @@
+const { test, before } = require('node:test');
+const assert = require('node:assert/strict');
+const { build } = require('esbuild');
+const fs = require('node:fs');
+const { JSDOM } = require('jsdom');
+const vm = require('node:vm');
+const { webcrypto } = require('node:crypto');
+let app;
+before(async () => {
+  const bundle = await build({ entryPoints: ['src/index.ts'], bundle: true, platform: 'node', format: 'cjs', write: false, loader: { '.txt': 'text' } });
+  const module = { exports: {} };
+  vm.runInNewContext(bundle.outputFiles[0].text, { module, exports: module.exports, require, Request, Response, Headers, URL, TextEncoder, TextDecoder, Uint8Array, ReadableStream, CompressionStream, crypto: webcrypto,
+    console: { error() {}, log() {} }, fetch() { throw Error('Backend must not access provider APIs'); } });
+  app = module.exports.default;
+});
+function fixture() {
+  const map = new Map(); const writes = [];
+  const kv = { async get(key) { return map.get(key) ?? null; }, async put(key, value) { writes.push([key, value]); map.set(key, value); } };
+  const env = { SYNC_TOKEN: 'test-sync-token-only', CHATGPT_STATS: kv, SESSIONS: kv };
+  const send = (provider, payload, authorization = 'Bearer test-sync-token-only') => app.fetch(new Request(`https://blog.test/api/token-stats/${provider}/update`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: authorization },
+    body: typeof payload === 'string' ? payload : JSON.stringify(payload)
+  }), env, { waitUntil() {} });
+  const get = path => app.fetch(new Request('https://blog.test' + path), env, { waitUntil() {} });
+  return { map, writes, env, send, get };
+}
+const claudePayload = () => ({ windows: [
+  { id: 'five-hour', label: '5 小时窗口', usedPercent: 37, resetAt: '2026-12-10T10:00:00+00:00' },
+  { id: 'seven-day', label: '7 天窗口', usedPercent: 26.5 }
+] });
+const commandcodePayload = () => ({ totalTokens: 1234567, inputTokens: 1000000, outputTokens: 234567, requests: 42,
+  creditsUsed: 3.5, creditsRemaining: 66.5, costUsd: 3.5,
+  windows: [{ id: 'five-hour', label: '5 小时窗口', used: 1.25, cap: 5, unit: 'credits', usedPercent: 25, resetAt: '2026-12-10T10:00:00.000Z' }] });
+
+test('provider userscript payloads are stored per provider and read back publicly', async () => {
+  const f = fixture();
+  assert.equal((await f.send('claude', claudePayload())).status, 200);
+  assert.equal((await f.send('commandcode', commandcodePayload())).status, 200);
+  assert.equal((await f.send('antigravity', { windows: [{ id: 'gemini-5h', label: 'Gemini · 5 小时窗口', usedPercent: 12.5 }] })).status, 200);
+  assert.deepEqual(f.writes.map(([key]) => key), ['provider:claude', 'provider:commandcode', 'provider:antigravity']);
+  const claude = await (await f.get('/api/token-stats/claude')).json();
+  assert.equal(claude.windows[0].usedPercent, 37);
+  assert.equal(claude.windows[0].resetAt, '2026-12-10T10:00:00.000Z');
+  assert.match(claude.updatedAt, /^\d{4}-\d{2}-\d{2}T.*\.000Z$|\.\d{3}Z$/);
+  const all = await (await f.get('/api/token-stats')).json();
+  assert.equal(all.chatgpt, null);
+  assert.equal(all.commandcode.totalTokens, 1234567);
+  assert.equal(all.antigravity.windows[0].id, 'gemini-5h');
+  assert.equal(all.claude.windows.length, 2);
+  const empty = fixture();
+  assert.equal(await (await empty.get('/api/token-stats/claude')).json(), null);
+  assert.deepEqual(await (await empty.get('/api/token-stats')).json(), { chatgpt: null, antigravity: null, claude: null, commandcode: null });
+});
+
+test('unknown providers, bad auth and invalid payloads never reach KV', async () => {
+  const f = fixture();
+  assert.equal((await f.send('chatgpt', claudePayload())).status, 404);
+  assert.equal((await f.get('/api/token-stats/unknown')).status, 404);
+  assert.equal((await f.send('claude', claudePayload(), 'Bearer wrong')).status, 401);
+  const variants = [
+    {}, { windows: [] }, { totalTokens: -1 }, { totalTokens: '1' },
+    { windows: [{ id: 'x', label: 'x' }] },
+    { windows: [{ id: 'bad id!', label: 'x', usedPercent: 1 }] },
+    { windows: [{ id: 'x', label: 'x', usedPercent: 1001 }] },
+    { windows: [{ id: 'x', label: 'x', used: 1, cap: 0 }] },
+    { windows: [{ id: 'x', label: 'x', usedPercent: 1, resetAt: 'tomorrow' }] },
+    { windows: [{ id: 'x', label: 'x', usedPercent: 1 }, { id: 'x', label: 'y', usedPercent: 2 }] },
+    { totalTokens: 1, apiKey: 'must-not-store' },
+    { windows: [{ id: 'x', label: 'x', usedPercent: 1, cookie: 'must-not-store' }] },
+    { updatedAt: 'forged', totalTokens: 1 }
+  ];
+  for (const payload of variants) assert.equal((await f.send('claude', payload)).status, 400, JSON.stringify(payload));
+  assert.equal(f.writes.length, 0);
+  delete f.env.SYNC_TOKEN;
+  assert.equal((await f.send('claude', claudePayload())).status, 503);
+});
+
+test('token stats page shows every provider card and the /token-stats alias works', async () => {
+  const f = fixture();
+  for (const path of ['/chatgpt-stats', '/token-stats']) {
+    const response = await f.get(path);
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.match(html, /Token 统计/);
+    assert.match(html, /id="chatgpt-stats"/);
+    for (const id of ['antigravity', 'claude', 'commandcode']) assert.match(html, new RegExp(`id="token-stats-${id}"`));
+    assert.match(html, /href="\/todos"/);
+  }
+});
+
+test('provider userscripts are syntactically valid and only sync normalized stats', () => {
+  const scripts = {
+    'scripts/claude-usage-stats-sync.user.js': [/claude\.ai/, /\/api\/organizations\//, /api\/token-stats\/claude\/update/],
+    'scripts/commandcode-usage-stats-sync.user.js': [/commandcode\.ai/, /api\.commandcode\.ai/, /alpha\/usage\/summary/, /api\/token-stats\/commandcode\/update/],
+    'scripts/antigravity-usage-stats-sync.user.js': [/antigravity\.google\.com/, /remainingFraction/, /api\/token-stats\/antigravity\/update/]
+  };
+  for (const [path, patterns] of Object.entries(scripts)) {
+    const source = fs.readFileSync(path, 'utf8');
+    new vm.Script(source); // syntax check only, never executed
+    for (const pattern of patterns) assert.match(source, pattern, path);
+    assert.match(source, /REPLACE_WITH_YOUR_SYNC_TOKEN/, path);
+    assert.doesNotMatch(source, /document\.cookie\s*=[^=]/, path);
+  }
+  const antigravity = fs.readFileSync('scripts/antigravity-usage-stats-sync.user.js', 'utf8');
+  assert.doesNotMatch(antigravity, /cloudcode-pa|googleapis\.com/i);
+});
+
+test('provider cards render windows, tokens and empty states from the aggregate API', async t => {
+  const bundle = await build({ entryPoints: ['src/html.ts'], bundle: true, platform: 'node', format: 'cjs', write: false, loader: { '.txt': 'text' } });
+  const module = { exports: {} };
+  vm.runInNewContext(bundle.outputFiles[0].text, { module, exports: module.exports, require });
+  const dom = new JSDOM(module.exports.chatgptStatsPage(), { url: 'https://blog.test/token-stats', runScripts: 'outside-only' });
+  t.after(() => dom.window.close());
+  const now = new Date().toISOString();
+  dom.window.fetch = async url => {
+    assert.equal(url, '/api/token-stats');
+    return Response.json({
+      chatgpt: null,
+      antigravity: { windows: [{ id: 'gemini-5h', label: 'Gemini · 5 小时窗口', usedPercent: 12.5, resetAt: now }], updatedAt: now },
+      claude: { windows: [{ id: 'five-hour', label: '5 小时窗口', usedPercent: 95 }], updatedAt: now },
+      commandcode: null
+    });
+  };
+  dom.window.eval(fs.readFileSync('src/token-stats-client.js.txt', 'utf8'));
+  const deadline = Date.now() + 2000;
+  while (dom.window.document.getElementById('provider-token-stats').getAttribute('aria-busy') !== 'false') {
+    if (Date.now() > deadline) throw Error('provider cards did not render');
+    await new Promise(r => setImmediate(r));
+  }
+  const d = dom.window.document;
+  assert.match(d.getElementById('token-stats-antigravity').textContent, /Gemini · 5 小时窗口/);
+  assert.match(d.getElementById('token-stats-antigravity').textContent, /12\.5%/);
+  assert.equal(d.querySelector('#token-stats-claude .token-window-fill').dataset.level, 'danger');
+  assert.match(d.getElementById('token-stats-commandcode').textContent, /暂无 Command Code 统计/);
+});

@@ -3,6 +3,7 @@ import { todoRoutes } from './todos'
 import { friendAdminRoutes } from './friend-links-admin'
 import { friendIconRoutes } from './friend-icons'
 import { publicChatGPTStats, updateChatGPTStats } from './chatgpt-stats'
+import { publicAllTokenStats, publicProviderTokenStats, updateProviderTokenStats } from './token-stats'
 import { offlineArchive, offlineVersion, offlineAsset } from './offline/archive'
 import { Hono } from 'hono'
 import type { Context } from 'hono'
@@ -151,7 +152,11 @@ app.route('/', friendIconRoutes())
 // public
 app.post('/api/chatgpt-stats/update', updateChatGPTStats)
 app.get('/api/chatgpt-stats', publicChatGPTStats)
+app.post('/api/token-stats/:provider/update', updateProviderTokenStats)
+app.get('/api/token-stats/:provider', publicProviderTokenStats)
+app.get('/api/token-stats', publicAllTokenStats)
 app.get('/chatgpt-stats', async c => c.html(chatgptStatsPage(await getConfig(c.env))))
+app.get('/token-stats', async c => c.html(chatgptStatsPage(await getConfig(c.env))))
 app.get('/offline/version', async c => { await ensureTagMigration(c.env); return offlineVersion(c) })
 app.get('/offline/archive', async c => { await ensureTagMigration(c.env); return offlineArchive(c) })
 app.get('/offline/:asset', offlineAsset)

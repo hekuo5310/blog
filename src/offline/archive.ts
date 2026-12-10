@@ -55,6 +55,7 @@ async function buildArchive(c: Context<{ Bindings: Env }>) {
   for (const post of s.posts) add('/post/' + post.slug.split('/').map(encodeURIComponent).join('/'), postDetail(post, s.cfg, null))
   for (const page of s.pages) add('/p/' + encodeURIComponent(page.slug), pageDetail(page, s.cfg))
   add('/chatgpt-stats', chatgptStatsPage(s.cfg))
+  add('/token-stats', chatgptStatsPage(s.cfg))
   add('/archive', archivePage(s.posts, s.cfg))
   add('/search', searchPage('', [], s.cfg))
   // Pre-render search results so arbitrary queries work without a server or remote scripts.

@@ -1,4 +1,5 @@
 import { CHATGPT_STATS_CSS, chatgptStatsCard } from './chatgpt-stats-view'
+import { TOKEN_STATS_CSS, providerTokenStatsCards } from './token-stats-view'
 import { friendLinksContent, FRIEND_LINKS_SCRIPT } from './friend-links'
 import { SITE_ICON } from './site-icon'
 import { ARTICLE_LICENSES, CUSTOM_ARTICLE_LICENSE, DEFAULT_ARTICLE_LICENSE, articleLicenseDisplayName, getArticleLicense } from './licenses'
@@ -15,33 +16,78 @@ export type PostActivityChanges = {
   license?: { before: string; after: string; customTextChanged?: boolean }
 }
 export type PostActivity = { id: number; post_id: number; post_title: string; post_slug: string; event_type: 'published' | 'updated'; changes: PostActivityChanges; created_at: string }
-export type SiteConfig = { title: string; desc: string; navLinks: { label: string; url: string }[] }
+export type NavLink = { label: string; url: string; icon?: string; iconAlt?: string }
+export type SiteConfig = { title: string; desc: string; navLinks: NavLink[] }
 export type GiscusConfig = { repo: string; repoId: string; category: string; categoryId: string; mapping: string; strict: string; reactionsEnabled: string; emitMetadata: string; inputPosition: string; lang: string }
 type UpdateItem = { title: string; url: string; createdAt: string }
 export const DEFAULT_CONFIG: SiteConfig = { title: 'Blog', desc: '欢迎来到我的个人博客！这里记录着我的想法、学习和生活。', navLinks: [] }
 
 /**
- * 解析设置中的导航链接，每行一个 Markdown 链接：
+ * 解析设置中的导航链接，每行一个 Markdown 链接。标签可以是纯文字，
+ * 也可以包含一张非文字图标（图片），图标可单独使用或与文字组合：
  *   [归档](/archive)
+ *   [![待办](/favicon.ico)](/todos)
+ *   [![待办](/favicon.ico) 待办](/todos)
+ * 链接只接受站内路径、锚点、http(s) 与 mailto；图标只接受站内路径与
+ * http(s)，javascript:/data: 等协议会被拒绝，避免顶栏成为注入入口。
  */
+export function isSafeNavUrl(url: string): boolean {
+  return /^(?:\/(?!\/)|#|https?:\/\/|mailto:)/i.test(url) && !/[\s"'<>]/.test(url)
+}
+export function isSafeNavIcon(url: string): boolean {
+  return /^(?:\/(?!\/)|https?:\/\/)/i.test(url) && !/[\s"'<>]/.test(url)
+}
 export function parseNavLinks(raw: string): SiteConfig['navLinks'] {
   if (!raw) return []
   const links: SiteConfig['navLinks'] = []
   for (const line of raw.split('\n')) {
     const text = line.trim()
-    if (!text) continue
-    const md = text.match(/^\[([^\]]+)\]\(([^()\s]+)\)$/)
-    if (!md) continue
-    const label = md[1].trim()
-    const url = md[2].trim()
-    if (label && url) links.push({ label, url })
+    if (!text.startsWith('[')) continue
+    // 找到与首个 [ 配平的 ]，标签内嵌图片 ![alt](icon) 时有嵌套括号。
+    let depth = 0
+    let close = -1
+    for (let i = 0; i < text.length; i++) {
+      if (text[i] === '[') depth++
+      else if (text[i] === ']' && --depth === 0) { close = i; break }
+    }
+    if (close < 0) continue
+    const rest = text.slice(close + 1).match(/^\(([^()\s]+)\)$/)
+    if (!rest) continue
+    const url = rest[1].trim()
+    if (!isSafeNavUrl(url)) continue
+    let label = text.slice(1, close)
+    let icon: string | undefined
+    let iconAlt: string | undefined
+    const image = label.match(/!\[([^\]]*)\]\(([^()\s]+)\)/)
+    if (label.includes('![') && !image) continue
+    if (image) {
+      if (!isSafeNavIcon(image[2])) continue
+      icon = image[2]
+      iconAlt = image[1].trim() || undefined
+      label = label.replace(image[0], ' ')
+    }
+    label = label.replace(/\s+/g, ' ').trim()
+    if (!label && !icon) continue
+    links.push({ label, url, ...(icon ? { icon } : {}), ...(iconAlt ? { iconAlt } : {}) })
   }
   return links
 }
 
 /** 把导航链接序列化为设置页显示的 Markdown 文本（每行一个）。 */
 export function formatNavLinks(links: SiteConfig['navLinks']): string {
-  return links.map(link => `[${link.label}](${link.url})`).join('\n')
+  return (Array.isArray(links) ? links : []).map(link => {
+    const image = link.icon ? `![${link.iconAlt ?? link.label}](${link.icon})` : ''
+    const label = [image, link.label].filter(Boolean).join(' ')
+    return `[${label}](${link.url})`
+  }).join('\n')
+}
+
+/** 自定义顶栏是否已包含指向某站内路径的链接（忽略尾斜杠、查询与锚点）。 */
+export function navLinksContainPath(links: SiteConfig['navLinks'], path: string): boolean {
+  return links.some(link => {
+    const target = link.url.split(/[?#]/)[0].replace(/\/+$/, '') || '/'
+    return target === path
+  })
 }
 
 
@@ -114,6 +160,8 @@ a:hover{opacity:.7}
 .nav-logo{font-size:1.2rem;font-weight:700;color:var(--text)}
 .nav-links{display:flex;align-items:center;gap:1.5rem;font-size:.9rem;color:var(--muted)}
 .nav-links a:hover{color:var(--text)}
+.nav-links a{display:inline-flex;align-items:center;gap:.35rem}
+.nav-link-icon{width:1.1em;height:1.1em;object-fit:contain;border-radius:3px;flex:0 0 auto}
 .nav-report{display:inline-flex;align-items:center;border:1px solid var(--input-border);border-radius:5px;padding:.28rem .55rem;font-weight:600;color:var(--text);white-space:nowrap;background:var(--surface)}
 .nav-report:hover{background:var(--bg-soft)}
 .nav-icon{background:none;border:none;cursor:pointer;color:var(--muted);font-size:1rem;padding:.2rem;font-family:inherit}
@@ -343,13 +391,26 @@ th{font-weight:600;color:var(--muted);font-size:.8rem;text-transform:uppercase;l
 `
 
 export function layout(title: string, body: string, adminNav = false, _loggedInUsername?: string | null, cfg: SiteConfig = DEFAULT_CONFIG, updates: UpdateItem[] = []): string {
-  const extraLinks = cfg.navLinks.map(l => `<a href="${esc(l.url)}">${esc(l.label)}</a>`).join('')
+  const navLinks = (Array.isArray(cfg.navLinks) ? cfg.navLinks : []).filter(l => l && typeof l.url === 'string' && isSafeNavUrl(l.url))
+  const extraLinks = navLinks.map(l => {
+    const label = typeof l.label === 'string' ? l.label : ''
+    const icon = typeof l.icon === 'string' && isSafeNavIcon(l.icon) ? l.icon : ''
+    const iconAlt = typeof l.iconAlt === 'string' ? l.iconAlt : ''
+    const name = label || iconAlt || '链接'
+    const image = icon ? `<img class="nav-link-icon" src="${esc(icon)}" alt="${label ? '' : esc(name)}" loading="lazy" referrerpolicy="no-referrer">` : ''
+    const text = label ? `<span>${esc(label)}</span>` : ''
+    return `<a class="nav-custom-link" href="${esc(l.url)}" title="${esc(name)}"${label ? '' : ` aria-label="${esc(name)}"`}>${image}${text}</a>`
+  }).join('')
+  // 自定义顶栏已能前往 /todos 时不再重复渲染内置「待办」按钮；
+  // 未自定义时内置按钮保证 /todos 始终可通过顶栏前往。
+  const todosLink = navLinksContainPath(navLinks, '/todos') ? '' : '<a class="nav-report" href="/todos">待办</a>'
+  const adminTodosLink = navLinksContainPath(navLinks, '/todos') ? '' : '<a href="/todos">待办</a>'
   const subscribeToggle = `<button class="subscribe-toggle" type="button" id="subscribe-toggle" aria-pressed="false">订阅</button>`
   const themeToggle = `<button class="nav-icon theme-toggle" type="button" id="theme-toggle" aria-label="切换夜间模式" aria-pressed="false" title="切换夜间模式"><span class="theme-icon moon" aria-hidden="true"></span></button>`
   const updateJson = JSON.stringify(updates)
   const rightNav = adminNav
-    ? `<div class="nav-links"><a href="/admin">管理</a><a href="/admin/post/new">新建</a><a href="/todos">待办</a><a href="/admin/friend-links">友链</a><a href="/admin/settings">设置</a>${themeToggle}<form method="post" action="/admin/logout" style="display:inline"><button class="nav-icon">退出</button></form></div>`
-    : `<div class="nav-links">${extraLinks}<a class="nav-report" href="/todos">待办</a><a class="nav-report" href="/search">搜索</a><a class="nav-report" href="/tags">标签</a><a class="nav-report" href="/archive">归档</a><a class="nav-report" href="/stats">访问报表</a><a class="nav-report" href="/chatgpt-stats">Token 统计</a>${subscribeToggle}<button type="button" class="nav-icon" id="offline-toggle" aria-pressed="false">启用离线模式</button>${themeToggle}</div>`
+    ? `<div class="nav-links">${extraLinks}<a href="/admin">管理</a><a href="/admin/post/new">新建</a>${adminTodosLink}<a href="/admin/friend-links">友链</a><a href="/admin/settings">设置</a>${themeToggle}<form method="post" action="/admin/logout" style="display:inline"><button class="nav-icon">退出</button></form></div>`
+    : `<div class="nav-links">${extraLinks}${todosLink}<a class="nav-report" href="/search">搜索</a><a class="nav-report" href="/tags">标签</a><a class="nav-report" href="/archive">归档</a><a class="nav-report" href="/stats">访问报表</a><a class="nav-report" href="/chatgpt-stats">Token 统计</a>${subscribeToggle}<button type="button" class="nav-icon" id="offline-toggle" aria-pressed="false">启用离线模式</button>${themeToggle}</div>`
   return `<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8"><link rel="icon" href="${SITE_ICON}"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="${esc(cfg.desc)}"><link rel="alternate" type="application/rss+xml" title="${esc(cfg.title)} RSS" href="/rss.xml"><title>${esc(title)} — ${esc(cfg.title)}</title><script>
 (function(){
   var saved=localStorage.getItem('theme');
@@ -357,7 +418,7 @@ export function layout(title: string, body: string, adminNav = false, _loggedInU
   document.documentElement.dataset.theme=saved||(systemDark?'dark':'light');
 })();
 (function(){try{if(!/(?:^|;\s*)pv_w=\d+/.test(document.cookie)){document.cookie='pv_w='+window.screen.width+';path=/;max-age=86400'}}catch(e){}})();
-</script>${adminNav ? '<link href="https://cdn.quilljs.com/1.3.7/quill.snow.css" rel="stylesheet">' : '<script src="/offline/client.js" defer></script>'}<style>${BASE_CSS}${CHATGPT_STATS_CSS}</style></head><body>
+</script>${adminNav ? '<link href="https://cdn.quilljs.com/1.3.7/quill.snow.css" rel="stylesheet">' : '<script src="/offline/client.js" defer></script>'}<style>${BASE_CSS}${CHATGPT_STATS_CSS}${TOKEN_STATS_CSS}</style></head><body>
 <nav class="nav"><a href="/" class="nav-logo">${esc(cfg.title)}</a>${rightNav}</nav>
 ${body}
 <div class="update-toast" id="update-toast" role="dialog" aria-live="polite" aria-label="发现新文章">
@@ -994,7 +1055,7 @@ ${pagination(page, totalPages)}
 }
 
 export function chatgptStatsPage(cfg: SiteConfig = DEFAULT_CONFIG): string {
-  return layout('ChatGPT Token 统计', `<main class="wrap"><div class="hero"><h1>ChatGPT Token 统计</h1><p class="hero-desc">浏览器同步的 ChatGPT 使用统计与活跃趋势。</p></div>${chatgptStatsCard()}</main>`, false, undefined, cfg)
+  return layout('Token 统计', `<main class="wrap"><div class="hero"><h1>Token 统计</h1><p class="hero-desc">浏览器油猴脚本同步的 ChatGPT、Antigravity（反重力）、Claude 与 Command Code 使用统计。</p></div>${chatgptStatsCard()}${providerTokenStatsCards()}</main>`, false, undefined, cfg)
 }
 
 export function searchPage(query: string, posts: Post[], cfg: SiteConfig = DEFAULT_CONFIG): string {
@@ -1435,11 +1496,11 @@ ${saved ? '<p style="color:green;margin-bottom:1rem">已保存</p>' : ''}
   <input class="pf-input" name="title" value="${esc(cfg.title)}" required>
   <label style="font-size:.85rem;color:#555">首页描述</label>
   <textarea class="pf-input" name="desc" rows="3">${esc(cfg.desc)}</textarea>
-  <label style="font-size:.85rem;color:#555">导航链接（每行一条 Markdown 链接：[名称](URL)）</label>
-  <textarea class="pf-input" name="navLinks" rows="4" placeholder="[归档](/archive)&#10;[关于](/p/about)">${esc(navLinksVal)}</textarea>
+  <label style="font-size:.85rem;color:#555">自定义顶栏（每行一条 Markdown 链接；标签可含图标图片，图标可单独使用或与文字组合。自定义链接指向 /todos 时，顶栏不再重复显示内置「待办」按钮）</label>
+  <textarea class="pf-input" name="navLinks" rows="5" placeholder="[归档](/archive)&#10;[![待办](/favicon.ico) 待办](/todos)&#10;[![关于](https://example.com/icon.png)](/p/about)">${esc(navLinksVal)}</textarea>
   <div><button class="btn" type="submit">保存</button></div>
 </form></div>
-<style>.pf-input{padding:.65rem 1rem;border:1px solid var(--input-border);border-radius:6px;font-size:.95rem;outline:none;font-family:inherit;width:100%;background:var(--surface);color:var(--text)}.pf-input:focus{border-color:var(--text)}</style>`, true)
+<style>.pf-input{padding:.65rem 1rem;border:1px solid var(--input-border);border-radius:6px;font-size:.95rem;outline:none;font-family:inherit;width:100%;background:var(--surface);color:var(--text)}.pf-input:focus{border-color:var(--text)}</style>`, true, undefined, cfg)
 }
 
 function esc(s: string): string {

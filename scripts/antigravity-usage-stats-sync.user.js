@@ -105,22 +105,34 @@
 
   let uploading = false;
   function uploadPending(force) {
-    if (uploading) return; // 串行化：上传期间捕获的新数据等本次结束后再传
+    // 跨标签页串行化：Web Lock 覆盖整个上传，避免旧快照后写覆盖新快照。
+    if (navigator.locks && navigator.locks.request) {
+      navigator.locks.request("antigravity-stats-upload", () => uploadCore(force))
+        .catch(error => console.error("[Antigravity Stats] Upload lock error:", error));
+    } else {
+      uploadCore(force);
+    }
+  }
+  function uploadCore(force) {
+    return new Promise(resolve => {
+    if (uploading) { resolve(); return; }
     let pending = null;
     const pendingText = localStorage.getItem(PENDING_KEY);
     try { pending = JSON.parse(pendingText || "null"); } catch { pending = null; }
-    if (!pending || !Array.isArray(pending.windows) || !pending.windows.length) return;
+    if (!pending || !Array.isArray(pending.windows) || !pending.windows.length) { resolve(); return; }
     // 待传记录带捕获时间；过期的旧额度直接丢弃，等下一次新捕获，
     // 不能把几天前的读数重新标记为刚同步。
     if (!Number.isFinite(pending.capturedAt) || Date.now() - pending.capturedAt > SYNC_INTERVAL * 2) {
       if (localStorage.getItem(PENDING_KEY) === pendingText) localStorage.removeItem(PENDING_KEY);
+      resolve();
       return;
     }
     const lastSync = Number(localStorage.getItem(LAST_SYNC_KEY) || 0);
-    if (!force && Date.now() - lastSync < SYNC_INTERVAL) return;
+    if (!force && Date.now() - lastSync < SYNC_INTERVAL) { resolve(); return; }
     uploading = true;
     const finish = () => {
       uploading = false;
+      resolve();
       // 上传期间捕获到了更新的数据，立即接着传，避免旧数据覆盖新数据。
       const current = localStorage.getItem(PENDING_KEY);
       if (current && current !== pendingText) uploadPending(true);
@@ -151,6 +163,7 @@
       },
       ontimeout() { finish(); },
       onabort() { finish(); }
+    });
     });
   }
 

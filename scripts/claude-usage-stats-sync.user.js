@@ -42,7 +42,8 @@
     const response = await fetch(path, {
       method: "GET",
       credentials: "include",
-      headers: { Accept: "application/json" }
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout ? AbortSignal.timeout(30000) : undefined
     });
     if (!response.ok) throw new Error(path + " -> " + response.status);
     return response.json();

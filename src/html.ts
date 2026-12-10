@@ -85,12 +85,13 @@ export function formatNavLinks(links: SiteConfig['navLinks']): string {
 /** 自定义顶栏是否已包含指向某站内路径的链接（忽略尾斜杠、查询与锚点）。 */
 export function navLinksContainPath(links: SiteConfig['navLinks'], path: string): boolean {
   return links.some(link => {
-    let target = link.url.split(/[?#]/)[0]
-    // 绝对地址按路径比较（本站域名下的 /todos 也算已包含）
-    target = target.replace(/^https?:\/\/[^/]+/i, '')
+    const target = link.url.split(/[?#]/)[0]
+    // 绝对地址无法在此确认是否本站域名，不去重，避免外站 /todos
+    // 链接隐藏本站内置入口；本站待办请用相对路径 /todos。
+    if (/^https?:\/\//i.test(target)) return false
     // 只去一个尾斜杠：/todos/ 可达（有重定向），/todos// 不可达、不去重
-    target = target.replace(/\/$/, '') || '/'
-    return target === path
+    const normalized = target.replace(/\/$/, '') || '/'
+    return normalized === path
   })
 }
 

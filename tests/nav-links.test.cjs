@@ -65,13 +65,13 @@ test('/todos is reachable from the top bar, with or without a custom link', () =
   assert.match(iconText, /<img class="nav-link-icon" src="\/favicon\.ico" alt=""[^>]*><span>待办<\/span>/);
   assert.doesNotMatch(iconText, /class="nav-report" href="\/todos"/);
 
-  // /todos// 不可达，不去重，保留内置入口；本站绝对地址则去重
+  // /todos// 不可达、绝对地址无法确认本站，均不去重，保留内置入口
   const doubleSlash = html.layout('t', '<main>x</main>', false, undefined,
     cfg(html.parseNavLinks('[待办](/todos//)')));
   assert.match(doubleSlash, /class="nav-report" href="\/todos"/);
   const absolute = html.layout('t', '<main>x</main>', false, undefined,
     cfg(html.parseNavLinks('[待办](https://blog.example.com/todos)')));
-  assert.doesNotMatch(absolute, /class="nav-report" href="\/todos"/);
+  assert.match(absolute, /class="nav-report" href="\/todos"/);
 
   const admin = html.layout('t', '<main>x</main>', true, undefined,
     cfg(html.parseNavLinks('[![待办](/favicon.ico)](/todos)')));

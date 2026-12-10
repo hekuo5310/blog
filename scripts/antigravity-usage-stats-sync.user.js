@@ -68,8 +68,10 @@
   function extractWindows(data) {
     const found = new Map();
     const seen = new Set();
+    // 节点预算：大响应只遍历有限节点，限制采集的 CPU/内存开销。
+    let budget = 20000;
     function visit(node, depth) {
-      if (!node || typeof node !== "object" || depth > 8 || seen.has(node)) return;
+      if (!node || typeof node !== "object" || depth > 8 || seen.has(node) || budget-- <= 0) return;
       seen.add(node);
       if (Array.isArray(node.groups)) {
         node.groups.forEach((group, groupIndex) => {

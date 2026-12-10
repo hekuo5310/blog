@@ -415,7 +415,7 @@ Invoke-RestMethod -Uri 'https://blog.hekuo.workers.dev/api/chatgpt-stats'
 
 ## 自定义顶栏
 
-后台「设置」中的自定义顶栏每行一条 Markdown 链接，标签可以是纯文字，也可以包含非文字的图标图片，图标可单独使用或与文字组合：
+后台「设置」中的自定义顶栏每行一条 Markdown 链接，标签可以是纯文字，也可以包含非文字的图标图片，图标可单独使用或与文字组合（下面两行待办写法二选一）：
 
 ```text
 [归档](/archive)

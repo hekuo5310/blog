@@ -206,10 +206,13 @@
       ]);
       if (summary.status === "rejected") console.error("[Command Code Stats] summary failed:", summary.reason);
       if (credits.status === "rejected") console.error("[Command Code Stats] credits failed:", credits.reason);
-      const payload = toPayload(
-        summary.status === "fulfilled" ? summary.value : null,
-        credits.status === "fulfilled" ? credits.value : null
-      );
+      // 2xx 但字段无法识别（alpha 接口改名）同样按部分失败处理，
+      // 避免部分数据覆盖已存快照。
+      const summaryPayload = summary.status === "fulfilled" ? toPayload(summary.value, null) : null;
+      const creditsPayload = credits.status === "fulfilled" ? toPayload(null, credits.value) : null;
+      const partial = !summaryPayload || !creditsPayload;
+      const payload = (summaryPayload || creditsPayload)
+        ? { ...summaryPayload, ...creditsPayload } : null;
       if (!payload) {
         console.error("[Command Code Stats] No usable usage data");
         return;
@@ -217,7 +220,7 @@
       // 任一接口失败时不发布部分数据：博客保留上次完整快照及其同步时间，
       // 过期提示不会被另一接口的成功掩盖。仅首次同步（尚无快照）时
       // 发布已取得的部分指标；读取旧快照失败则本轮跳过、下轮重试。
-      if (summary.status === "rejected" || credits.status === "rejected") {
+      if (partial) {
         const existing = await fetchExisting();
         if (!existing.ok) {
           console.error("[Command Code Stats] Partial fetch and stored snapshot unreadable; skipping publish");

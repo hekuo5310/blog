@@ -135,13 +135,14 @@
       data: JSON.stringify(payload),
       timeout: 30000,
       onload(res) {
-        if (res.status >= 200 && res.status < 300) {
-          localStorage.setItem(LAST_SYNC_KEY, String(Date.now()));
-          console.log("[Command Code Stats] Synced successfully");
-        } else {
-          console.error("[Command Code Stats] Upload failed:", res.status, res.responseText);
-        }
-        resolve();
+        try {
+          if (res.status >= 200 && res.status < 300) {
+            try { localStorage.setItem(LAST_SYNC_KEY, String(Date.now())); } catch { /* 存储异常不阻塞 */ }
+            console.log("[Command Code Stats] Synced successfully");
+          } else {
+            console.error("[Command Code Stats] Upload failed:", res.status, res.responseText);
+          }
+        } finally { resolve(); }
       },
       onerror(error) {
         console.error("[Command Code Stats] Worker request failed:", error);

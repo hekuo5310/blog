@@ -147,15 +147,18 @@
       data: JSON.stringify({ windows: pending.windows }),
       timeout: 30000,
       onload(res) {
-        if (res.status >= 200 && res.status < 300) {
-          localStorage.setItem(LAST_SYNC_KEY, String(Date.now()));
-          // 上传期间若已捕获到更新的数据，保留它供后续上传，只清本次这份。
-          if (localStorage.getItem(PENDING_KEY) === pendingText) localStorage.removeItem(PENDING_KEY);
-          console.log("[Antigravity Stats] Synced successfully");
-        } else {
-          console.error("[Antigravity Stats] Upload failed:", res.status, res.responseText);
-        }
-        finish();
+        try {
+          if (res.status >= 200 && res.status < 300) {
+            try { localStorage.setItem(LAST_SYNC_KEY, String(Date.now())); } catch { /* 存储异常不阻塞 */ }
+            // 上传期间若已捕获到更新的数据，保留它供后续上传，只清本次这份。
+            try {
+              if (localStorage.getItem(PENDING_KEY) === pendingText) localStorage.removeItem(PENDING_KEY);
+            } catch { /* 存储异常不阻塞 */ }
+            console.log("[Antigravity Stats] Synced successfully");
+          } else {
+            console.error("[Antigravity Stats] Upload failed:", res.status, res.responseText);
+          }
+        } finally { finish(); }
       },
       onerror(error) {
         console.error("[Antigravity Stats] Worker request failed:", error);

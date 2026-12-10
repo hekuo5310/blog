@@ -143,6 +143,20 @@
     });
   }
 
+  function fetchExisting() {
+    return new Promise(resolve => {
+      GM_xmlhttpRequest({
+        method: "GET",
+        url: WORKER_URL.replace(/\/update$/, ""),
+        onload(res) {
+          try { resolve(res.status === 200 ? JSON.parse(res.responseText) : null); }
+          catch { resolve(null); }
+        },
+        onerror() { resolve(null); }
+      });
+    });
+  }
+
   async function sync() {
     try {
       if (!SYNC_TOKEN || SYNC_TOKEN.includes("REPLACE_WITH")) {
@@ -180,6 +194,18 @@
       );
       if (!payload) {
         console.error("[Command Code Stats] No usable usage data");
+        return;
+      }
+      // 任一接口失败时先与博客上已存的快照合并，避免部分数据覆盖掉
+      // 失败接口上次同步的指标；取不到旧快照则本轮不发布，下轮重试。
+      if (summary.status === "rejected" || credits.status === "rejected") {
+        const existing = await fetchExisting();
+        if (!existing || typeof existing !== "object") {
+          console.error("[Command Code Stats] Partial fetch and no stored snapshot; skipping publish");
+          return;
+        }
+        const { updatedAt, ...stored } = existing;
+        upload({ ...stored, ...payload });
         return;
       }
       upload(payload);

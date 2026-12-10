@@ -192,6 +192,8 @@
       let orgQuery = "";
       try {
         const whoami = await apiGet("/alpha/whoami?limits=1");
+        // 缺少 user 时无法确认账号身份，不能当作个人账号处理。
+        if (!whoami || !whoami.user) throw new Error("whoami 缺少 user 字段");
         const orgId = whoami && (whoami.orgId || whoami.organizationId ||
           (whoami.org && whoami.org.id) || (whoami.organization && whoami.organization.id) ||
           (whoami.user && whoami.user.orgId));
@@ -220,17 +222,28 @@
         console.error("[Command Code Stats] No usable usage data");
         return;
       }
-      // 任一接口失败时不发布部分数据：博客保留上次完整快照及其同步时间，
-      // 过期提示不会被另一接口的成功掩盖。仅首次同步（尚无快照）时
-      // 发布已取得的部分指标；读取旧快照失败则本轮跳过、下轮重试。
-      if (partial) {
-        const existing = await fetchExisting();
-        if (!existing.ok) {
-          console.error("[Command Code Stats] Partial fetch and stored snapshot unreadable; skipping publish");
-          return;
-        }
-        if (existing.data) {
-          console.error("[Command Code Stats] Partial fetch; keeping last complete snapshot");
+      // 任一接口失败、或响应只剩部分字段时不发布部分数据：博客保留上次
+      // 完整快照及其同步时间，过期提示不会被另一接口的成功掩盖。仅首次
+      // 同步（尚无快照）时发布已取得的部分指标；读取旧快照失败则本轮
+      // 跳过、下轮重试。
+      // 完整性以已有快照为基准而非硬编码必需字段：/alpha/* 是未公开
+      // 接口、字段契约未知，硬编码可能让某类账号的同步永久停摆；新负载
+      // 若丢了快照里已有的指标或窗口，即视为部分数据。
+      const existing = await fetchExisting();
+      if (!existing.ok) {
+        console.error("[Command Code Stats] Stored snapshot unreadable; skipping publish");
+        return;
+      }
+      if (existing.data) {
+        const scalars = ["totalTokens", "inputTokens", "outputTokens", "requests",
+          "creditsUsed", "creditsRemaining", "costUsd"];
+        const dropped = scalars.filter(key => key in existing.data && !(key in payload));
+        const newWindowIds = new Set((payload.windows || []).map(window => window.id));
+        const droppedWindows = (existing.data.windows || [])
+          .filter(window => window && !newWindowIds.has(window.id));
+        if (partial || dropped.length || droppedWindows.length) {
+          console.error("[Command Code Stats] Partial fetch; keeping last complete snapshot",
+            { dropped, droppedWindows: droppedWindows.map(window => window.id) });
           return;
         }
       }

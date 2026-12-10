@@ -69,7 +69,10 @@ export function parseNavLinks(raw: string): SiteConfig['navLinks'] {
     let icon: string | undefined
     let iconAlt: string | undefined
     const image = label.match(/!\[([^\]]*)\]\(([^()\s]+)\)/)
-    if (label.includes('![') && !image) continue
+    // 形似图片语法（![...](）却没被上面严格匹配的，仍按图标处理并拒绝，
+    // 避免 javascript: 等不合规图标 URL 混进来；只是含 ![ 的旧版纯文字
+    // 标签（如 a![b）保留为文字。真正匹配到的图片走下面的图标 URL 校验。
+    if (!image && /!\[[^\]]*\]\(/.test(label)) continue
     if (image) {
       if (!isSafeNavIcon(image[2])) continue
       icon = image[2]

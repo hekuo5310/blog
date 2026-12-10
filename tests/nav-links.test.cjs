@@ -91,3 +91,9 @@ test('legacy plain labels with unmatched brackets survive a settings round-trip'
   assert.equal(JSON.stringify(links), JSON.stringify([{ label: 'a[b', url: '/archive' }]));
   assert.equal(JSON.stringify(html.parseNavLinks(html.formatNavLinks(links))), JSON.stringify(links));
 });
+
+test('legacy plain labels containing ![ survive a settings round-trip', () => {
+  const links = html.parseNavLinks('[a![b](/archive)');
+  assert.equal(JSON.stringify(links), JSON.stringify([{ label: 'a![b', url: '/archive' }]));
+  assert.equal(JSON.stringify(html.parseNavLinks(html.formatNavLinks(links))), JSON.stringify(links));
+});

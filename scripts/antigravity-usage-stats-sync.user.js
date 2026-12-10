@@ -231,14 +231,20 @@
   const xhrProto = pageWindow.XMLHttpRequest && pageWindow.XMLHttpRequest.prototype;
   if (xhrProto && typeof xhrProto.send === "function") {
     const originalSend = xhrProto.send;
+    // 同一 XHR 实例可被 open() 复用且监听器不会被清除，每实例只装一次，
+    // 否则后续响应会被所有旧监听器重复采集。
+    const instrumented = new WeakSet();
     xhrProto.send = function (...args) {
-      this.addEventListener("load", () => {
-        try {
-          if (!(this.status >= 200 && this.status < 300)) return;
-          if (this.responseType === "json") capture(this.response);
-          else if (!this.responseType || this.responseType === "text") captureText(this.responseText);
-        } catch { /* ignore */ }
-      });
+      if (!instrumented.has(this)) {
+        instrumented.add(this);
+        this.addEventListener("load", () => {
+          try {
+            if (!(this.status >= 200 && this.status < 300)) return;
+            if (this.responseType === "json") capture(this.response);
+            else if (!this.responseType || this.responseType === "text") captureText(this.responseText);
+          } catch { /* ignore */ }
+        });
+      }
       return originalSend.apply(this, args);
     };
   }

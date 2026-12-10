@@ -29,9 +29,28 @@
   const SYNC_INTERVAL = 30 * 60 * 1000;
   const LAST_SYNC_KEY = "zerexa-antigravity-last-sync";
   const PENDING_KEY = "zerexa-antigravity-pending";
-  // 最近一次成功上传的观测时间单独保留：pending 上传后会被删除，
+  // 最近一次成功上传的观测单独保留：pending 上传后会被删除，
   // 没有它，其他标签页里后读完的旧响应仍能把旧额度重新上传覆盖新数据。
+  // 存 { capturedAt, version }：Date.now() 同一毫秒可对应多个不同观测，
+  // version 在共享锁内单调递增区分先后，不能只按 capturedAt 去重。
   const UPLOADED_KEY = "zerexa-antigravity-uploaded-captured-at";
+
+  function readUploaded() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(UPLOADED_KEY) || "null");
+      // 旧版只存 capturedAt 数字，按 version = capturedAt 兼容。
+      if (typeof parsed === "number" && Number.isFinite(parsed)) {
+        return { capturedAt: parsed, version: parsed };
+      }
+      if (parsed && Number.isFinite(parsed.capturedAt)) {
+        return {
+          capturedAt: parsed.capturedAt,
+          version: Number.isFinite(parsed.version) ? parsed.version : parsed.capturedAt
+        };
+      }
+    } catch { /* 记录损坏时按无记录处理 */ }
+    return { capturedAt: 0, version: 0 };
+  }
   const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
 
   const BUCKET_LABELS = {
@@ -132,9 +151,10 @@
       resolve();
       return;
     }
-    // 上传锁内再比一次：不晚于已上传观测的待传记录直接丢弃。
-    const uploadedAt = Number(localStorage.getItem(UPLOADED_KEY) || 0);
-    if (Number.isFinite(uploadedAt) && pending.capturedAt <= uploadedAt) {
+    // 上传锁内再比一次：版本不晚于已上传观测的待传记录直接丢弃。
+    // 同一毫秒的新观测 version 更大，不会被误丢。
+    const pendingVersion = Number.isFinite(pending.version) ? pending.version : pending.capturedAt;
+    if (pendingVersion <= readUploaded().version) {
       if (localStorage.getItem(PENDING_KEY) === pendingText) localStorage.removeItem(PENDING_KEY);
       resolve();
       return;
@@ -163,9 +183,8 @@
           if (res.status >= 200 && res.status < 300) {
             try { localStorage.setItem(LAST_SYNC_KEY, String(Date.now())); } catch { /* 存储异常不阻塞 */ }
             try {
-              const uploaded = Number(localStorage.getItem(UPLOADED_KEY) || 0);
-              if (!Number.isFinite(uploaded) || pending.capturedAt > uploaded) {
-                localStorage.setItem(UPLOADED_KEY, String(pending.capturedAt));
+              if (pendingVersion > readUploaded().version) {
+                localStorage.setItem(UPLOADED_KEY, JSON.stringify({ capturedAt: pending.capturedAt, version: pendingVersion }));
               }
             } catch { /* 存储异常不阻塞 */ }
             // 上传期间若已捕获到更新的数据，保留它供后续上传，只清本次这份。
@@ -196,15 +215,36 @@
     try {
       const windows = extractWindows(data);
       if (!windows.length) return;
-      if (seq < acceptedSeq) return;
-      // 其他标签页已写入更新的待传记录时，同样不能用旧观测覆盖。
-      try {
-        const existing = JSON.parse(localStorage.getItem(PENDING_KEY) || "null");
-        if (existing && Number.isFinite(existing.capturedAt) && existing.capturedAt > observedAt) return;
-      } catch { /* 待传记录损坏时按无记录处理 */ }
-      localStorage.setItem(PENDING_KEY, JSON.stringify({ windows, capturedAt: observedAt }));
-      acceptedSeq = seq;
-      maybeUpload();
+      // 读改写必须与上传共用同一把 Web Lock：锁外读到的 existing
+      // 可能已被其他标签页更新，再写入会覆盖尚未上传的新观测。
+      const store = () => {
+        if (seq < acceptedSeq) return false;
+        let existing = null;
+        try { existing = JSON.parse(localStorage.getItem(PENDING_KEY) || "null"); } catch { /* 待传记录损坏时按无记录处理 */ }
+        // 其他标签页已写入更新的待传记录时，同样不能用旧观测覆盖。
+        if (existing && Number.isFinite(existing.capturedAt) && existing.capturedAt > observedAt) return false;
+        const uploaded = readUploaded();
+        if (observedAt < uploaded.capturedAt) return false;
+        // 同一毫秒的不同观测靠 version 区分：新观测的 version 必须
+        // 大于已上传与现有待传记录的 version，否则会被当成已上传丢弃。
+        let version = observedAt;
+        if (version <= uploaded.version) version = uploaded.version + 1;
+        const existingVersion = existing && Number.isFinite(existing.version)
+          ? existing.version
+          : existing && existing.capturedAt;
+        if (Number.isFinite(existingVersion) && version <= existingVersion) version = existingVersion + 1;
+        localStorage.setItem(PENDING_KEY, JSON.stringify({ windows, capturedAt: observedAt, version }));
+        acceptedSeq = seq;
+        return true;
+      };
+      if (navigator.locks && navigator.locks.request) {
+        // 退出临界区后再请求上传，避免在锁内排队等自己。
+        navigator.locks.request("antigravity-stats-upload", () => store())
+          .then(accepted => { if (accepted) maybeUpload(); })
+          .catch(error => console.error("[Antigravity Stats] Capture lock error:", error));
+      } else if (store()) {
+        maybeUpload();
+      }
     } catch (error) {
       console.error("[Antigravity Stats] Capture error:", error);
     }

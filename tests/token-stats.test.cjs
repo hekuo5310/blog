@@ -113,11 +113,15 @@ test('provider userscripts are syntactically valid and only sync normalized stat
   assert.match(antigravity, /this\.status >= 200 && this\.status < 300/);
   // 观测顺序在读取响应体前记录，旧观测后读完也不能覆盖新观测。
   assert.match(antigravity, /const seq = \+\+captureSeq;/);
-  assert.match(antigravity, /if \(seq < acceptedSeq\) return;/);
-  // 已上传观测时间独立保留，上传锁内丢弃不晚于它的待传记录，防跨标签页旧响应覆盖。
+  assert.match(antigravity, /if \(seq < acceptedSeq\) return false;/);
+  // 已上传观测独立保留，上传锁内按 version 丢弃不晚于它的待传记录，
+  // 防跨标签页旧响应覆盖；同一毫秒的新观测 version 更大，不会被误丢。
   assert.match(antigravity, /zerexa-antigravity-uploaded-captured-at/);
-  assert.match(antigravity, /pending\.capturedAt <= uploadedAt/);
-  assert.match(antigravity, /localStorage\.setItem\(UPLOADED_KEY, String\(pending\.capturedAt\)\)/);
+  assert.match(antigravity, /pendingVersion <= readUploaded\(\)\.version/);
+  assert.match(antigravity, /localStorage\.setItem\(UPLOADED_KEY, JSON\.stringify\(\{ capturedAt: pending\.capturedAt, version: pendingVersion \}\)\)/);
+  assert.match(antigravity, /if \(version <= uploaded\.version\) version = uploaded\.version \+ 1;/);
+  // 捕获端读改写与上传共用同一把 Web Lock，退出临界区后再请求上传。
+  assert.match(antigravity, /navigator\.locks\.request\("antigravity-stats-upload", \(\) => store\(\)\)/);
   // 下一轮按上次成功时间排期，不用固定周期（会被上传耗时挤到跳过一轮）。
   for (const path of ['scripts/claude-usage-stats-sync.user.js', 'scripts/commandcode-usage-stats-sync.user.js']) {
     const source = fs.readFileSync(path, 'utf8');

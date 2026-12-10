@@ -181,7 +181,10 @@
           (whoami.user && whoami.user.orgId));
         if (typeof orgId === "string" && orgId) orgQuery = "?orgId=" + encodeURIComponent(orgId);
       } catch (error) {
-        console.error("[Command Code Stats] whoami failed, continuing without org scope:", error);
+        // 组织范围无法确认时跳过本轮，避免把无范围的数据当组织统计发布；
+        // 个人账号只是延后一轮，下个间隔重试。
+        console.error("[Command Code Stats] whoami failed; skipping sync:", error);
+        return;
       }
       // 两个接口任一成功即可同步，另一个失败只记日志（alpha 接口可能变动）。
       const [summary, credits] = await Promise.allSettled([

@@ -103,13 +103,28 @@
     try { uploadPending(); } catch (error) { console.error("[Antigravity Stats] Upload error:", error); }
   }
 
-  function uploadPending() {
+  let uploading = false;
+  function uploadPending(force) {
+    if (uploading) return; // 串行化：上传期间捕获的新数据等本次结束后再传
     let pending = null;
     const pendingText = localStorage.getItem(PENDING_KEY);
     try { pending = JSON.parse(pendingText || "null"); } catch { pending = null; }
     if (!pending || !Array.isArray(pending.windows) || !pending.windows.length) return;
+    // 待传记录带捕获时间；过期的旧额度直接丢弃，等下一次新捕获，
+    // 不能把几天前的读数重新标记为刚同步。
+    if (!Number.isFinite(pending.capturedAt) || Date.now() - pending.capturedAt > SYNC_INTERVAL * 2) {
+      if (localStorage.getItem(PENDING_KEY) === pendingText) localStorage.removeItem(PENDING_KEY);
+      return;
+    }
     const lastSync = Number(localStorage.getItem(LAST_SYNC_KEY) || 0);
-    if (Date.now() - lastSync < SYNC_INTERVAL) return;
+    if (!force && Date.now() - lastSync < SYNC_INTERVAL) return;
+    uploading = true;
+    const finish = () => {
+      uploading = false;
+      // 上传期间捕获到了更新的数据，立即接着传，避免旧数据覆盖新数据。
+      const current = localStorage.getItem(PENDING_KEY);
+      if (current && current !== pendingText) uploadPending(true);
+    };
     GM_xmlhttpRequest({
       method: "POST",
       url: WORKER_URL,
@@ -117,7 +132,7 @@
         "Content-Type": "application/json",
         "Authorization": `Bearer ${SYNC_TOKEN}`
       },
-      data: JSON.stringify(pending),
+      data: JSON.stringify({ windows: pending.windows }),
       onload(res) {
         if (res.status >= 200 && res.status < 300) {
           localStorage.setItem(LAST_SYNC_KEY, String(Date.now()));
@@ -127,10 +142,13 @@
         } else {
           console.error("[Antigravity Stats] Upload failed:", res.status, res.responseText);
         }
+        finish();
       },
       onerror(error) {
         console.error("[Antigravity Stats] Worker request failed:", error);
-      }
+        finish();
+      },
+      ontimeout() { finish(); }
     });
   }
 
@@ -138,7 +156,7 @@
     try {
       const windows = extractWindows(data);
       if (!windows.length) return;
-      localStorage.setItem(PENDING_KEY, JSON.stringify({ windows }));
+      localStorage.setItem(PENDING_KEY, JSON.stringify({ windows, capturedAt: Date.now() }));
       maybeUpload();
     } catch (error) {
       console.error("[Antigravity Stats] Capture error:", error);

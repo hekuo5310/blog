@@ -76,7 +76,7 @@ export function parseNavLinks(raw: string): SiteConfig['navLinks'] {
 /** 把导航链接序列化为设置页显示的 Markdown 文本（每行一个）。 */
 export function formatNavLinks(links: SiteConfig['navLinks']): string {
   return (Array.isArray(links) ? links : []).map(link => {
-    const image = link.icon ? `![${link.iconAlt ?? link.label}](${link.icon})` : ''
+    const image = link.icon ? `![${link.iconAlt ?? ''}](${link.icon})` : ''
     const label = [image, link.label].filter(Boolean).join(' ')
     return `[${label}](${link.url})`
   }).join('\n')

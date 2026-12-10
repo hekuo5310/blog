@@ -139,6 +139,15 @@
     }
   }
 
-  setTimeout(sync, 5000);
-  setInterval(sync, SYNC_INTERVAL);
+  // 多标签页同时打开时用 Web Locks 串行化，避免并发上传互相覆盖。
+  function syncLocked() {
+    if (navigator.locks && navigator.locks.request) {
+      navigator.locks.request("claude-stats-sync", { ifAvailable: true }, lock => lock ? sync() : undefined)
+        .catch(error => console.error("Sync lock error:", error));
+    } else {
+      sync();
+    }
+  }
+  setTimeout(syncLocked, 5000);
+  setInterval(syncLocked, SYNC_INTERVAL);
 })();

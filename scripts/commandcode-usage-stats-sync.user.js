@@ -149,10 +149,12 @@
         method: "GET",
         url: WORKER_URL.replace(/\/update$/, ""),
         onload(res) {
-          try { resolve(res.status === 200 ? JSON.parse(res.responseText) : null); }
-          catch { resolve(null); }
+          // 区分“成功读到空记录”（首次同步）与读取失败。
+          if (res.status !== 200) { resolve({ ok: false }); return; }
+          try { resolve({ ok: true, data: JSON.parse(res.responseText) }); }
+          catch { resolve({ ok: false }); }
         },
-        onerror() { resolve(null); }
+        onerror() { resolve({ ok: false }); }
       });
     });
   }
@@ -196,17 +198,19 @@
         console.error("[Command Code Stats] No usable usage data");
         return;
       }
-      // 任一接口失败时先与博客上已存的快照合并，避免部分数据覆盖掉
-      // 失败接口上次同步的指标；取不到旧快照则本轮不发布，下轮重试。
+      // 任一接口失败时不发布部分数据：博客保留上次完整快照及其同步时间，
+      // 过期提示不会被另一接口的成功掩盖。仅首次同步（尚无快照）时
+      // 发布已取得的部分指标；读取旧快照失败则本轮跳过、下轮重试。
       if (summary.status === "rejected" || credits.status === "rejected") {
         const existing = await fetchExisting();
-        if (!existing || typeof existing !== "object") {
-          console.error("[Command Code Stats] Partial fetch and no stored snapshot; skipping publish");
+        if (!existing.ok) {
+          console.error("[Command Code Stats] Partial fetch and stored snapshot unreadable; skipping publish");
           return;
         }
-        const { updatedAt, ...stored } = existing;
-        upload({ ...stored, ...payload });
-        return;
+        if (existing.data) {
+          console.error("[Command Code Stats] Partial fetch; keeping last complete snapshot");
+          return;
+        }
       }
       upload(payload);
     } catch (error) {
@@ -214,6 +218,15 @@
     }
   }
 
-  setTimeout(sync, 5000);
-  setInterval(sync, SYNC_INTERVAL);
+  // 多标签页同时打开时用 Web Locks 串行化，避免并发上传互相覆盖。
+  function syncLocked() {
+    if (navigator.locks && navigator.locks.request) {
+      navigator.locks.request("commandcode-stats-sync", { ifAvailable: true }, lock => lock ? sync() : undefined)
+        .catch(error => console.error("Sync lock error:", error));
+    } else {
+      sync();
+    }
+  }
+  setTimeout(syncLocked, 5000);
+  setInterval(syncLocked, SYNC_INTERVAL);
 })();

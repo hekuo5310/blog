@@ -29,6 +29,9 @@ test('custom top bar accepts text, icon-only and icon-plus-text links', () => {
     { label: '关于', url: '/p/about', icon: '/icons/about.svg', iconAlt: '关于图标' },
     { label: '外站', url: 'https://example.com' }
   ]);
+  // 空 alt + 带方括号的文字：序列化后再次解析不能丢链接
+  const bracket = html.parseNavLinks('[![](/favicon.ico) [文档]](/archive)');
+  assert.deepEqual(plain(html.parseNavLinks(html.formatNavLinks(bracket))), plain(bracket));
   // Round-trip through the settings textarea format.
   assert.deepEqual(plain(html.parseNavLinks(html.formatNavLinks(links))), plain(links));
 });

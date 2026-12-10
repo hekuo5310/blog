@@ -95,7 +95,7 @@ test('token stats page shows every provider card and the /token-stats alias work
 test('provider userscripts are syntactically valid and only sync normalized stats', () => {
   const scripts = {
     'scripts/claude-usage-stats-sync.user.js': [/claude\.ai/, /\/api\/organizations\//, /api\/token-stats\/claude\/update/],
-    'scripts/commandcode-usage-stats-sync.user.js': [/commandcode\.ai/, /api\.commandcode\.ai/, /alpha\/whoami/, /orgId/, /alpha\/usage\/summary/, /api\/token-stats\/commandcode\/update/],
+    'scripts/commandcode-usage-stats-sync.user.js': [/commandcode\.ai/, /api\.commandcode\.ai/, /alpha\/whoami\?limits=1/, /orgId/, /alpha\/usage\/summary/, /api\/token-stats\/commandcode\/update/],
     'scripts/antigravity-usage-stats-sync.user.js': [/antigravity\.google\.com/, /remainingFraction/, /content-type/, /api\/token-stats\/antigravity\/update/]
   };
   for (const [path, patterns] of Object.entries(scripts)) {

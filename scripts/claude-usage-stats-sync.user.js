@@ -66,7 +66,9 @@
     for (const [key, label] of WINDOWS) {
       const bucket = usage && usage[key];
       const usedPercent = bucket && numberOrNull(bucket.utilization);
-      if (usedPercent === null) continue;
+      // 可选窗口缺失时 usedPercent 为 undefined，与 null 一并跳过，
+      // 否则会生成没有 usedPercent 的窗口、被服务器整包拒绝。
+      if (usedPercent == null) continue;
       const window = { id: key.replace(/_/g, "-"), label, usedPercent };
       if (typeof bucket.resets_at === "string" && Number.isFinite(Date.parse(bucket.resets_at))) {
         window.resetAt = new Date(bucket.resets_at).toISOString();

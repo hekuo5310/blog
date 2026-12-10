@@ -159,7 +159,7 @@
       // 个人账号或 whoami 失败时不带参数，行为与之前一致。
       let orgQuery = "";
       try {
-        const whoami = await apiGet("/alpha/whoami");
+        const whoami = await apiGet("/alpha/whoami?limits=1");
         const orgId = whoami && (whoami.orgId || whoami.organizationId ||
           (whoami.org && whoami.org.id) || (whoami.organization && whoami.organization.id) ||
           (whoami.user && whoami.user.orgId));

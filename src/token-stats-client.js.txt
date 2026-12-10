@@ -81,9 +81,15 @@
       var row = el('div', 'token-window');
       var head = el('div', 'token-window-head');
       head.append(el('span', '', win.label));
+      var unitText = win.unit === 'credits' ? ' Credits'
+        : win.unit === 'usd' ? ' USD'
+        : win.unit === 'tokens' ? ' Tokens'
+        : win.unit === 'requests' ? ' 次请求'
+        : win.unit === 'percent' ? '%'
+        : '';
       var detail = '';
-      if (validNumber(win.used) && validNumber(win.cap)) detail = numberText(win.used) + ' / ' + numberText(win.cap) + (win.unit === 'credits' ? ' Credits' : '');
-      else if (validNumber(win.used)) detail = numberText(win.used) + (win.unit === 'credits' ? ' Credits' : '');
+      if (validNumber(win.used) && validNumber(win.cap)) detail = numberText(win.used) + ' / ' + numberText(win.cap) + unitText;
+      else if (validNumber(win.used)) detail = numberText(win.used) + unitText;
       if (percent !== null) detail = (detail ? detail + ' · ' : '') + percent.toFixed(1) + '%';
       head.append(el('span', 'token-window-detail', detail));
       row.append(head);

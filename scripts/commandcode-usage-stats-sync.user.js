@@ -158,7 +158,9 @@
     return new Promise(resolve => {
       GM_xmlhttpRequest({
         method: "GET",
-        url: WORKER_URL.replace(/\/update$/, ""),
+        // 公开接口带 5 分钟缓存；加时间戳绕过，避免读到过期的空快照。
+        url: WORKER_URL.replace(/\/update$/, "") + "?t=" + Date.now(),
+        headers: { "Cache-Control": "no-cache" },
         onload(res) {
           // 区分“成功读到空记录”（首次同步）与读取失败。
           if (res.status !== 200) { resolve({ ok: false }); return; }

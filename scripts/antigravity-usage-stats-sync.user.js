@@ -195,6 +195,8 @@
   const MAX_CAPTURE_BYTES = 2 * 1024 * 1024;
   async function captureResponse(response) {
     try {
+      // 非 2xx 是失败响应，即使带额度字段也不能记为新观测。
+      if (!(response.status >= 200 && response.status < 300)) return;
       // 只看 JSON 响应：流式聊天等非 JSON 响应直接跳过，不克隆、不缓冲。
       const type = response.headers && response.headers.get("content-type") || "";
       if (!/json/i.test(type)) return;
@@ -232,6 +234,7 @@
     xhrProto.send = function (...args) {
       this.addEventListener("load", () => {
         try {
+          if (!(this.status >= 200 && this.status < 300)) return;
           if (this.responseType === "json") capture(this.response);
           else if (!this.responseType || this.responseType === "text") captureText(this.responseText);
         } catch { /* ignore */ }

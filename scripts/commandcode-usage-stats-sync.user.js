@@ -243,12 +243,22 @@
   // 多标签页同时打开时用 Web Locks 串行化，避免并发上传互相覆盖。
   function syncLocked() {
     if (navigator.locks && navigator.locks.request) {
-      navigator.locks.request("commandcode-stats-sync", { ifAvailable: true }, lock => lock ? sync() : undefined)
+      return navigator.locks.request("commandcode-stats-sync", { ifAvailable: true }, lock => lock ? sync() : undefined)
         .catch(error => console.error("Sync lock error:", error));
-    } else {
-      sync();
     }
+    return sync();
   }
-  setTimeout(syncLocked, 5000);
-  setInterval(syncLocked, SYNC_INTERVAL);
+  // 下一轮按上次成功时间排期：固定周期会被上传耗时挤到跳过一轮，
+  // 使同步变成每小时一次；本轮未成功则 5 分钟后重试。
+  async function runAndSchedule() {
+    let delay = 5 * 60 * 1000;
+    try {
+      const before = Number(localStorage.getItem(LAST_SYNC_KEY) || 0);
+      await syncLocked();
+      const lastSync = Number(localStorage.getItem(LAST_SYNC_KEY) || 0);
+      if (lastSync > before) delay = Math.max(60 * 1000, lastSync + SYNC_INTERVAL - Date.now());
+    } catch { /* 存储异常时按失败重试排期 */ }
+    setTimeout(runAndSchedule, delay);
+  }
+  setTimeout(runAndSchedule, 5000);
 })();

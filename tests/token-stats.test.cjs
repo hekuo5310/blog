@@ -108,6 +108,15 @@ test('provider userscripts are syntactically valid and only sync normalized stat
   }
   const antigravity = fs.readFileSync('scripts/antigravity-usage-stats-sync.user.js', 'utf8');
   assert.doesNotMatch(antigravity, /cloudcode-pa|googleapis\.com/i);
+  // 非 2xx 响应不采集：fetch 与 XHR 入口都先查状态。
+  assert.match(antigravity, /response\.status >= 200 && response\.status < 300/);
+  assert.match(antigravity, /this\.status >= 200 && this\.status < 300/);
+  // 下一轮按上次成功时间排期，不用固定周期（会被上传耗时挤到跳过一轮）。
+  for (const path of ['scripts/claude-usage-stats-sync.user.js', 'scripts/commandcode-usage-stats-sync.user.js']) {
+    const source = fs.readFileSync(path, 'utf8');
+    assert.match(source, /lastSync \+ SYNC_INTERVAL - Date\.now\(\)/, path);
+    assert.doesNotMatch(source, /setInterval\(syncLocked, SYNC_INTERVAL\)/, path);
+  }
 });
 
 test('provider cards render windows, tokens and empty states from the aggregate API', async t => {

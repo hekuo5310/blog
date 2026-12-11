@@ -129,6 +129,10 @@ test('provider userscripts are syntactically valid and only sync normalized stat
   // XHR 先看 responseType：json 分支不读 responseText（会抛 InvalidStateError）。
   assert.match(antigravity, /const response = responseType === "json" \? this\.response : null;/);
   assert.match(antigravity, /const responseText = !responseType \|\| responseType === "text" \? this\.responseText : null;/);
+  // 领号持久化失败时返回 null 并放弃本次捕获，不复用未保存的 order。
+  assert.match(antigravity, /localStorage\.setItem\(ORDER_KEY, String\(next\)\);\s+return next;\s+\} catch \{[^}]*return null;/);
+  assert.match(antigravity, /const order = await claimOrder\(\);\s+if \(order === null\) return;/);
+  assert.match(antigravity, /claimOrder\(\)\.then\(order => \{\s+if \(order === null\) return;/);
   assert.match(antigravity, /if \(order <= uploaded\.order\) return false;/);
   assert.match(antigravity, /pending\.order <= uploaded\.order/);
   assert.match(antigravity, /if \(version <= uploaded\.version\) version = uploaded\.version \+ 1;/);

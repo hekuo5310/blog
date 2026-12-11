@@ -235,9 +235,15 @@
   // 不会被一概拒绝。无 Web Lock 时退化为 localStorage 读改写（尽力而为）。
   function claimOrder() {
     const claim = () => {
-      const next = (Number(localStorage.getItem(ORDER_KEY)) || 0) + 1;
-      try { localStorage.setItem(ORDER_KEY, String(next)); } catch { /* 存储异常时仍返回本页序号 */ }
-      return next;
+      try {
+        const next = (Number(localStorage.getItem(ORDER_KEY)) || 0) + 1;
+        localStorage.setItem(ORDER_KEY, String(next));
+        return next;
+      } catch {
+        // 序号没能持久化就不能用：下一次领号会复用同一 order，
+        // 新旧观测的先后比较随之失效。返回 null 放弃本次捕获。
+        return null;
+      }
     };
     if (navigator.locks && navigator.locks.request) {
       return navigator.locks.request("antigravity-stats-order", claim)
@@ -317,6 +323,7 @@
       if (!body || typeof body.getReader !== "function") return;
       // 观测顺序在读取副本之前领取，旧观测后读完也不能覆盖新观测。
       const order = await claimOrder();
+      if (order === null) return;
       const reader = body.getReader();
       const chunks = [];
       let size = 0;
@@ -361,6 +368,7 @@
             const response = responseType === "json" ? this.response : null;
             const responseText = !responseType || responseType === "text" ? this.responseText : null;
             claimOrder().then(order => {
+              if (order === null) return;
               if (responseType === "json") capture(response, seq, observedAt, order);
               else if (!responseType || responseType === "text") captureText(responseText, seq, observedAt, order);
             }).catch(() => {});

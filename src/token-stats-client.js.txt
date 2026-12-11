@@ -1,0 +1,176 @@
+(function () {
+  'use strict';
+  var PROVIDERS = [
+    { id: 'antigravity', name: 'Antigravity（反重力）', empty: '暂无 Antigravity 统计，打开 Antigravity 网页版并查看用量后由油猴脚本同步' },
+    { id: 'claude', name: 'Claude', empty: '暂无 Claude 统计，打开 claude.ai 后由油猴脚本同步' },
+    { id: 'commandcode', name: 'Command Code', empty: '暂无 Command Code 统计，打开 commandcode.ai 后由油猴脚本同步' }
+  ];
+  var root = document.getElementById('provider-token-stats');
+  if (!root) return;
+  var status = document.getElementById('provider-token-stats-status');
+  var retry = document.getElementById('provider-token-stats-retry');
+  var loading = false;
+  var current = null;
+  var currentErrors = {};
+
+  function compact(n) {
+    if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+    if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+    if (n >= 1e3) return (n / 1e3).toFixed(2) + 'K';
+    return n.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+  }
+  function numberText(n) { return n.toLocaleString('zh-CN', { maximumFractionDigits: 4 }); }
+  function relativeTime(iso) {
+    var age = Math.max(0, Date.now() - Date.parse(iso));
+    if (age < 60000) return '刚刚';
+    if (age < 3600000) return Math.floor(age / 60000) + ' 分钟前';
+    if (age < 86400000) return Math.floor(age / 3600000) + ' 小时前';
+    return Math.floor(age / 86400000) + ' 天前';
+  }
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+  function metric(label, value, detail) {
+    var box = el('div', 'stats-kpi');
+    box.append(el('span', 'stats-kpi-label', label), el('strong', 'stats-kpi-value', value));
+    if (detail) box.append(el('small', '', detail));
+    return box;
+  }
+  function validNumber(value) { return typeof value === 'number' && Number.isFinite(value) && value >= 0; }
+
+  function updateProviderStatus(provider, data, failed) {
+    var section = document.getElementById('token-stats-' + provider.id);
+    if (!section) return;
+    var state = section.querySelector('[data-provider-status]');
+    if (!data || !Number.isFinite(Date.parse(data.updatedAt))) {
+      // 读取失败与尚无记录是两种状态，不能把失败显示成空状态。
+      state.textContent = failed ? provider.name + ' 统计暂时无法读取，请稍后重试' : provider.empty;
+      state.dataset.warning = String(!!failed);
+      return;
+    }
+    var stale = Date.now() - Date.parse(data.updatedAt) > 86400000;
+    state.textContent = (failed ? '统计暂时无法更新 · 最近同步 ' : stale ? '统计数据可能尚未同步 · ' : '最近同步 ') + relativeTime(data.updatedAt)
+      + '（' + new Date(data.updatedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) + ' UTC+8）';
+    state.dataset.warning = String(stale || !!failed);
+  }
+  function renderProvider(provider, data, failed) {
+    var section = document.getElementById('token-stats-' + provider.id);
+    if (!section) return;
+    var body = section.querySelector('[data-provider-body]');
+    body.replaceChildren();
+    updateProviderStatus(provider, data, failed);
+    if (!data || !Number.isFinite(Date.parse(data.updatedAt))) return;
+
+    var metrics = el('div', 'stats-kpis');
+    if (validNumber(data.totalTokens)) metrics.append(metric('Tokens', compact(data.totalTokens), numberText(data.totalTokens) + ' Tokens'));
+    if (validNumber(data.inputTokens)) metrics.append(metric('输入 Tokens', compact(data.inputTokens), numberText(data.inputTokens)));
+    if (validNumber(data.outputTokens)) metrics.append(metric('输出 Tokens', compact(data.outputTokens), numberText(data.outputTokens)));
+    if (validNumber(data.requests)) metrics.append(metric('请求数', compact(data.requests), numberText(data.requests) + ' 次'));
+    if (validNumber(data.creditsRemaining)) metrics.append(metric('剩余 Credits', numberText(data.creditsRemaining)));
+    if (validNumber(data.creditsUsed)) metrics.append(metric('已用 Credits', numberText(data.creditsUsed)));
+    if (validNumber(data.costUsd)) metrics.append(metric('费用', '$' + data.costUsd.toFixed(2)));
+    if (metrics.childNodes.length) body.append(metrics);
+
+    var windows = Array.isArray(data.windows) ? data.windows : [];
+    for (var i = 0; i < windows.length; i++) {
+      var win = windows[i];
+      if (!win || typeof win.label !== 'string') continue;
+      var percent = validNumber(win.usedPercent) ? win.usedPercent
+        : (validNumber(win.used) && validNumber(win.cap) && win.cap > 0 ? win.used / win.cap * 100 : null);
+      // used 与 cap 各自有限，比值仍可能溢出为 Infinity；此时只显示原始用量。
+      if (percent !== null && !Number.isFinite(percent)) percent = null;
+      var row = el('div', 'token-window');
+      var head = el('div', 'token-window-head');
+      head.append(el('span', '', win.label));
+      var unitText = win.unit === 'credits' ? ' Credits'
+        : win.unit === 'usd' ? ' USD'
+        : win.unit === 'tokens' ? ' Tokens'
+        : win.unit === 'requests' ? ' 次请求'
+        : win.unit === 'percent' ? '%'
+        : '';
+      var detail = '';
+      if (validNumber(win.used) && validNumber(win.cap)) detail = numberText(win.used) + ' / ' + numberText(win.cap) + unitText;
+      else if (validNumber(win.used)) detail = numberText(win.used) + unitText;
+      if (percent !== null) detail = (detail ? detail + ' · ' : '') + percent.toFixed(1) + '%';
+      head.append(el('span', 'token-window-detail', detail));
+      row.append(head);
+      if (percent !== null) {
+        var bar = el('div', 'token-window-bar');
+        bar.setAttribute('role', 'progressbar');
+        bar.setAttribute('aria-label', win.label + ' 已用 ' + percent.toFixed(1) + '%');
+        bar.setAttribute('aria-valuemin', '0');
+        bar.setAttribute('aria-valuemax', '100');
+        bar.setAttribute('aria-valuenow', String(Math.min(100, percent)));
+        var fill = el('span', 'token-window-fill');
+        fill.style.width = Math.min(100, percent) + '%';
+        if (percent >= 90) fill.dataset.level = 'danger';
+        else if (percent >= 75) fill.dataset.level = 'warn';
+        bar.append(fill);
+        row.append(bar);
+      }
+      if (typeof win.resetAt === 'string' && Number.isFinite(Date.parse(win.resetAt))) {
+        row.append(el('small', 'token-window-reset', '重置于 ' + new Date(win.resetAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) + ' UTC+8'));
+      }
+      body.append(row);
+    }
+  }
+
+  function render(data) {
+    data = data || {};
+    var errors = data.errors && typeof data.errors === 'object' ? data.errors : {};
+    var merged = {};
+    var hasErrors = false;
+    PROVIDERS.forEach(function (provider) {
+      var failed = !!errors[provider.id];
+      hasErrors = hasErrors || failed;
+      // 本轮读取失败的平台保留上一轮已展示的数据，只标记无法更新。
+      merged[provider.id] = failed && current ? current[provider.id] : data[provider.id];
+      currentErrors[provider.id] = failed;
+      renderProvider(provider, merged[provider.id], failed);
+    });
+    current = merged;
+    status.textContent = hasErrors ? '部分用量统计暂时无法读取，其余已更新' : '由浏览器油猴脚本同步的用量统计';
+    status.dataset.warning = String(hasErrors);
+    retry.hidden = !hasErrors;
+  }
+
+  async function load() {
+    if (loading) return;
+    loading = true;
+    retry.hidden = true;
+    root.setAttribute('aria-busy', 'true');
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, 10000);
+    try {
+      var response = await fetch('/api/token-stats', { signal: controller.signal, credentials: 'omit' });
+      if (!response.ok) throw Error('Statistics unavailable');
+      render(await response.json());
+    } catch (error) {
+      status.textContent = navigator.onLine === false ? '当前离线，暂时无法更新用量统计' : '用量统计暂时无法加载，请稍后重试';
+      status.dataset.warning = 'true';
+      retry.hidden = false;
+      PROVIDERS.forEach(function (provider) {
+        currentErrors[provider.id] = true;
+        // 首次加载失败是读取失败，不是尚无记录，不能显示空状态与安装提示。
+        if (current) updateProviderStatus(provider, current[provider.id], true);
+        else renderProvider(provider, null, true);
+      });
+    } finally {
+      clearTimeout(timer);
+      loading = false;
+      root.setAttribute('aria-busy', 'false');
+    }
+  }
+
+  retry.addEventListener('click', load);
+  window.addEventListener('online', load);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) load(); });
+  setInterval(function () {
+    if (current) PROVIDERS.forEach(function (provider) { updateProviderStatus(provider, current[provider.id], currentErrors[provider.id]); });
+  }, 60000);
+  setInterval(load, 300000);
+  load();
+})();

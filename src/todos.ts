@@ -83,6 +83,7 @@ export function todoRoutes(config: (env: Env) => Promise<SiteConfig>) {
     c.header('Cache-Control', 'no-store')
     return list(c, await validateSession(c))
   })
+  app.get('/todos/', c => c.redirect('/todos' + (new URL(c.req.url).search || ''),301))
   app.get('/admin/todos', c => c.redirect('/todos',302))
   app.get('/todos/new', async c => {
     c.header('Cache-Control','no-store')

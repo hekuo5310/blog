@@ -91,5 +91,5 @@ test('dedicated statistics page uses the blog layout and does not require a sync
   const response = await app.fetch(new Request('https://blog.test/chatgpt-stats', { headers: { DNT: '1' } }), f.env, { waitUntil() {} });
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /ChatGPT Token 统计/); assert.match(html, /id="chatgpt-stats"/); assert.match(html, /href="\/chatgpt-stats"/);
+  assert.match(html, /Token 统计/); assert.match(html, /id="token-stats-claude"/); assert.match(html, /id="chatgpt-stats"/); assert.match(html, /href="\/chatgpt-stats"/);
 });

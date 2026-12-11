@@ -83,3 +83,13 @@ test('enable and version checks work with no AbortSignal.timeout global', async 
   const h = harness(pack); assert.equal((await h.message('enable')).ok,true); h.setOffline(true);
   assert.equal(await (await h.request('/post/notes/20260227/844880',true)).text(),'NESTED');
 });
+
+test('navigation missing from an old pack falls back to network, offline page only when network fails', async () => {
+  const h = harness(makePack()); await h.message('enable');
+  // 旧包没有 /token-stats：在线时走网络拿到新页面，而不是直接报不在离线包中。
+  assert.equal(await (await h.request('/token-stats', true)).text(), 'NETWORK');
+  h.setOffline(true);
+  const offline = await h.request('/token-stats', true);
+  assert.equal(offline.status, 404);
+  assert.match(await offline.text(), /此页面不在离线包中/);
+});

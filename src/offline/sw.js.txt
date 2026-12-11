@@ -32,7 +32,7 @@ async function check() {
   return checking;
 }
 function allowed(path) {
-  return /^\/(?:\?page=\d+|post\/[^/?]+(?:\/[^/?]+)*|p\/[^/?]+|tag\/[^/?]+(?:\?page=\d+)?|archive|search|tags|terms|privacy|chatgpt-stats|rss\.xml|feed\.xml|updates\.json|images\/[A-Za-z0-9/_\-.]+|offline\/(?:client\.js|marked\.js|purify\.js|search\.json))?$/.test(path) && !path.includes('..');
+  return /^\/(?:\?page=\d+|post\/[^/?]+(?:\/[^/?]+)*|p\/[^/?]+|tag\/[^/?]+(?:\?page=\d+)?|archive|search|tags|terms|privacy|chatgpt-stats|token-stats|rss\.xml|feed\.xml|updates\.json|images\/[A-Za-z0-9/_\-.]+|offline\/(?:client\.js|marked\.js|purify\.js|search\.json))?$/.test(path) && !path.includes('..');
 }
 async function enable() {
   const r = await fetch('/offline/archive', { cache: 'no-store', credentials: 'omit' });
@@ -105,7 +105,13 @@ self.addEventListener('fetch', e => {
     const key = url.pathname + (paged && Number.isSafeInteger(page) && page > 0 ? '?page=' + page : '');
     const response = await cache.match(origin + key);
     if (response) return response;
-    if (e.request.mode === 'navigate') return new Response('<meta charset="utf-8"><p>此页面不在离线包中。<a href="/">返回博客首页</a></p>', { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    if (e.request.mode === 'navigate') {
+      // 旧离线包可能还没有后来新增的页面（如 /token-stats）：缓存未命中先走网络，
+      // 网络也不可用时才显示离线提示，不能只凭路径白名单断定页面在包里。
+      try { return await fetch(e.request); } catch {
+        return new Response('<meta charset="utf-8"><p>此页面不在离线包中。<a href="/">返回博客首页</a></p>', { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      }
+    }
     return fetch(e.request);
   })());
 });

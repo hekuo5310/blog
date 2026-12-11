@@ -188,19 +188,26 @@
         try {
           if (res.status >= 200 && res.status < 300) {
             try { localStorage.setItem(LAST_SYNC_KEY, String(Date.now())); } catch { /* 存储异常不阻塞 */ }
-            try {
-              if (pendingVersion > readUploaded().version) {
+            // 水位保存成功（或已有更新水位覆盖本次观测）后才能删 pending：
+            // 存储近配额时新增水位可能失败而删除仍成功，若先删 pending，
+            // 慢读完的旧响应就失去了 pending 的顺序检查，可能覆盖新值。
+            let watermarkSaved = pendingVersion <= readUploaded().version;
+            if (!watermarkSaved) {
+              try {
                 localStorage.setItem(UPLOADED_KEY, JSON.stringify({
                   capturedAt: pending.capturedAt,
                   version: pendingVersion,
                   order: Number.isFinite(pending.order) ? pending.order : null
                 }));
-              }
-            } catch { /* 存储异常不阻塞 */ }
+                watermarkSaved = true;
+              } catch { /* 水位保存失败时保留 pending 挡住旧观测 */ }
+            }
             // 上传期间若已捕获到更新的数据，保留它供后续上传，只清本次这份。
-            try {
-              if (localStorage.getItem(PENDING_KEY) === pendingText) localStorage.removeItem(PENDING_KEY);
-            } catch { /* 存储异常不阻塞 */ }
+            if (watermarkSaved) {
+              try {
+                if (localStorage.getItem(PENDING_KEY) === pendingText) localStorage.removeItem(PENDING_KEY);
+              } catch { /* 存储异常不阻塞 */ }
+            }
             console.log("[Antigravity Stats] Synced successfully");
           } else {
             console.error("[Antigravity Stats] Upload failed:", res.status, res.responseText);

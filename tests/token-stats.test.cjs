@@ -132,6 +132,10 @@ test('provider userscripts are syntactically valid and only sync normalized stat
   assert.match(antigravity, /if \(order <= uploaded\.order\) return false;/);
   assert.match(antigravity, /pending\.order <= uploaded\.order/);
   assert.match(antigravity, /if \(version <= uploaded\.version\) version = uploaded\.version \+ 1;/);
+  // 水位保存失败时保留 pending 挡住慢读完的旧观测，只在保存成功后才删。
+  assert.match(antigravity, /let watermarkSaved = pendingVersion <= readUploaded\(\)\.version;/);
+  assert.match(antigravity, /watermarkSaved = true;/);
+  assert.match(antigravity, /if \(watermarkSaved\) \{\s+try \{\s+if \(localStorage\.getItem\(PENDING_KEY\) === pendingText\) localStorage\.removeItem\(PENDING_KEY\);/);
   // 捕获端读改写与上传共用同一把 Web Lock，退出临界区后再请求上传。
   assert.match(antigravity, /navigator\.locks\.request\("antigravity-stats-upload", \(\) => store\(\)\)/);
   // 下一轮按上次成功时间排期，不用固定周期（会被上传耗时挤到跳过一轮）。

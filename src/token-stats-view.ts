@@ -5,6 +5,7 @@ export const TOKEN_STATS_CSS = `
 .provider-token-stats>.chatgpt-stats{margin:0 0 1.25rem}
 .token-window{margin-top:1rem}
 .token-window-head{display:flex;justify-content:space-between;gap:1rem;font-size:.85rem}
+.token-window-head>span:first-child{min-width:0;overflow-wrap:anywhere}
 .token-window-detail{color:var(--muted);overflow-wrap:anywhere;text-align:right}
 .token-window-bar{height:.5rem;margin-top:.4rem;border-radius:999px;background:var(--bg-soft);overflow:hidden}
 .token-window-fill{display:block;height:100%;border-radius:999px;background:var(--accent)}

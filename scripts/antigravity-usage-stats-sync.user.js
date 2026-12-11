@@ -295,8 +295,10 @@
   async function captureResponse(response) {
     const seq = ++captureSeq;
     const observedAt = Date.now();
-    const order = await claimOrder();
     try {
+      // 状态、类型、长度检查与克隆必须在首次 await 前同步完成：
+      // 本回调先于页面自己的 then 回调运行，一旦让出执行权，
+      // 页面读掉原始响应后 clone() 会因响应体已使用而抛错。
       // 非 2xx 是失败响应，即使带额度字段也不能记为新观测。
       if (!(response.status >= 200 && response.status < 300)) return;
       // 只看 JSON 响应：流式聊天等非 JSON 响应直接跳过，不克隆、不缓冲。
@@ -306,6 +308,8 @@
       if (length > MAX_CAPTURE_BYTES) return;
       const body = response.clone().body;
       if (!body || typeof body.getReader !== "function") return;
+      // 观测顺序在读取副本之前领取，旧观测后读完也不能覆盖新观测。
+      const order = await claimOrder();
       const reader = body.getReader();
       const chunks = [];
       let size = 0;
@@ -344,9 +348,11 @@
             if (!(this.status >= 200 && this.status < 300)) return;
             const seq = ++captureSeq;
             const observedAt = Date.now();
-            const response = this.response;
-            const responseText = this.responseText;
+            // responseType 为 "json" 等非文本类型时读 responseText 会抛
+            // InvalidStateError，必须先看类型、只读对应分支。
             const responseType = this.responseType;
+            const response = responseType === "json" ? this.response : null;
+            const responseText = !responseType || responseType === "text" ? this.responseText : null;
             claimOrder().then(order => {
               if (responseType === "json") capture(response, seq, observedAt, order);
               else if (!responseType || responseType === "text") captureText(responseText, seq, observedAt, order);

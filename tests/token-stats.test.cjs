@@ -124,6 +124,11 @@ test('provider userscripts are syntactically valid and only sync normalized stat
   assert.match(antigravity, /zerexa-antigravity-capture-order/);
   assert.match(antigravity, /const order = await claimOrder\(\);/);
   assert.ok(antigravity.indexOf('await claimOrder()') < antigravity.indexOf('body.getReader()'));
+  // 克隆在首次 await 前同步完成，页面随后读原始响应不影响副本。
+  assert.ok(antigravity.indexOf('response.clone()') < antigravity.indexOf('await claimOrder()'));
+  // XHR 先看 responseType：json 分支不读 responseText（会抛 InvalidStateError）。
+  assert.match(antigravity, /const response = responseType === "json" \? this\.response : null;/);
+  assert.match(antigravity, /const responseText = !responseType \|\| responseType === "text" \? this\.responseText : null;/);
   assert.match(antigravity, /if \(order <= uploaded\.order\) return false;/);
   assert.match(antigravity, /pending\.order <= uploaded\.order/);
   assert.match(antigravity, /if \(version <= uploaded\.version\) version = uploaded\.version \+ 1;/);
@@ -198,6 +203,8 @@ test('provider cards show read failure separately from empty state', async t => 
   const html = module.exports.chatgptStatsPage();
   // 大数值详情允许换行断行，窄视口下不横向溢出。
   assert.match(html, /\.token-window-detail\{[^}]*overflow-wrap:anywhere/);
+  // 窗口标题同样可断行，长 label 不撑宽卡片。
+  assert.match(html, /\.token-window-head>span:first-child\{[^}]*min-width:0;overflow-wrap:anywhere/);
   assert.doesNotMatch(html, /\.token-window-detail\{[^}]*white-space:nowrap/);
   const dom = new JSDOM(html, { url: 'https://blog.test/token-stats', runScripts: 'outside-only' });
   t.after(() => dom.window.close());

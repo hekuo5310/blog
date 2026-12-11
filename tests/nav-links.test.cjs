@@ -32,6 +32,16 @@ test('custom top bar accepts text, icon-only and icon-plus-text links', () => {
   // 空 alt + 带方括号的文字：序列化后再次解析不能丢链接
   const bracket = html.parseNavLinks('[![](/favicon.ico) [文档]](/archive)');
   assert.deepEqual(plain(html.parseNavLinks(html.formatNavLinks(bracket))), plain(bracket));
+  // 图标地址里未配平的方括号不能误认外层标签结束符
+  const bracketIcon = html.parseNavLinks([
+    '[![待办](https://example.com/icon.svg?variant=])](/todos)',
+    '[![待办](https://example.com/icon.svg?variant=[) 待办](/todos)'
+  ].join('\n'));
+  assert.deepEqual(plain(bracketIcon), [
+    { label: '', url: '/todos', icon: 'https://example.com/icon.svg?variant=]', iconAlt: '待办' },
+    { label: '待办', url: '/todos', icon: 'https://example.com/icon.svg?variant=[', iconAlt: '待办' }
+  ]);
+  assert.deepEqual(plain(html.parseNavLinks(html.formatNavLinks(bracketIcon))), plain(bracketIcon));
   // Round-trip through the settings textarea format.
   assert.deepEqual(plain(html.parseNavLinks(html.formatNavLinks(links))), plain(links));
 });

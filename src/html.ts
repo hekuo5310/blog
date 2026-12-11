@@ -48,7 +48,15 @@ export function parseNavLinks(raw: string): SiteConfig['navLinks'] {
     let close = -1
     for (let i = 0; i < text.length; i++) {
       if (text[i] === '[') depth++
-      else if (text[i] === ']' && --depth === 0) { close = i; break }
+      else if (text[i] === ']') {
+        if (--depth === 0) { close = i; break }
+        // 内嵌图片 ![alt](icon)：跳过图标地址，地址里的方括号
+        // （如 ?variant=]）不计入嵌套深度，免得误认外层标签结束符。
+        if (text[i + 1] === '(') {
+          const end = text.indexOf(')', i + 2)
+          if (end >= 0) i = end
+        }
+      }
     }
     let labelEnd = close
     let url: string
